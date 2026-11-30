@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   addDoc,
   collection,
@@ -26,7 +26,7 @@ import {
   Users,
 } from 'lucide-react';
 import { DEFAULT_FOUNDER_REVIEWS, DEFAULT_TEAM_MEMBERS } from '../data/defaults';
-import { OperationType, db, handleFirestoreError } from '../lib/firebase';
+import { auth, db } from '../lib/firebase';
 import {
   buildMonogramAvatar,
   resolveReviewPortrait,
@@ -54,12 +54,50 @@ function slugify(title: string): string {
     .slice(0, 60);
 }
 
+function normalizeOptionalUrl(value?: string): string {
+  const trimmed = (value || '').trim();
+  if (!trimmed) return '';
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  return `https://${trimmed}`;
+}
+
+function formatFirestoreWriteError(err: unknown, path: string): string {
+  const rawMessage = err instanceof Error ? err.message : String(err);
+  const code =
+    typeof err === 'object' && err !== null && 'code' in err
+      ? String((err as { code?: unknown }).code || '')
+      : '';
+
+  console.error('Firestore Error:', {
+    error: rawMessage,
+    code,
+    path,
+    email: auth.currentUser?.email,
+    emailVerified: auth.currentUser?.emailVerified,
+  });
+
+  if (code === 'permission-denied' || rawMessage.toLowerCase().includes('permission')) {
+    return 'Permission denied while saving. Confirm you are signed in with your verified admin Google account and try again.';
+  }
+  if (
+    code === 'invalid-argument' ||
+    rawMessage.toLowerCase().includes('exceeds the maximum allowed size') ||
+    rawMessage.toLowerCase().includes('too large')
+  ) {
+    return 'Total site settings size exceeded database limits. Try uploading fewer or smaller images and publish again.';
+  }
+  if (code === 'unavailable' || rawMessage.toLowerCase().includes('offline')) {
+    return 'Network connection unavailable. Check your internet connection and click Publish again.';
+  }
+  return `Unable to publish settings: ${rawMessage}`;
+}
+
 async function processUploadedAsset(
   file: File,
   maxWidth: number,
   maxHeight: number,
   maxChars: number,
-  preferWebp = false
+  preserveAlpha = true
 ): Promise<string> {
   if (file.type === 'image/svg+xml') {
     const svgText = await file.text();
@@ -75,32 +113,61 @@ async function processUploadedAsset(
     reader.onerror = () => reject(new Error('Failed to read image file.'));
     reader.onload = () => {
       const img = new Image();
-      img.onerror = () => reject(new Error('Invalid image format.'));
+      img.onerror = () =>
+        reject(new Error('Unsupported or corrupted image file. Please try PNG, JPG, or WebP.'));
       img.onload = () => {
-        const scale = Math.min(1, maxWidth / img.width, maxHeight / img.height);
-        const targetW = Math.max(1, Math.round(img.width * scale));
-        const targetH = Math.max(1, Math.round(img.height * scale));
-        const canvas = document.createElement('canvas');
-        canvas.width = targetW;
-        canvas.height = targetH;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          reject(new Error('Canvas context unavailable.'));
-          return;
-        }
-        ctx.drawImage(img, 0, 0, targetW, targetH);
-        const primaryMime = preferWebp ? 'image/webp' : 'image/png';
-        const dataUrl = canvas.toDataURL(primaryMime, preferWebp ? 0.84 : 0.9);
-        if (dataUrl.length > maxChars) {
-          const compressed = canvas.toDataURL('image/webp', 0.72);
-          if (compressed.length > maxChars) {
-            reject(new Error('Image exceeds storage limit even after resizing. Try a smaller image.'));
+        const baseScale = Math.min(1, maxWidth / Math.max(1, img.width), maxHeight / Math.max(1, img.height));
+        const scaleFactors = [1, 0.78, 0.6, 0.45];
+
+        for (const factor of scaleFactors) {
+          const targetW = Math.max(16, Math.round(img.width * baseScale * factor));
+          const targetH = Math.max(16, Math.round(img.height * baseScale * factor));
+          const canvas = document.createElement('canvas');
+          canvas.width = targetW;
+          canvas.height = targetH;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            reject(new Error('Browser image processor unavailable.'));
             return;
           }
-          resolve(compressed);
-          return;
+
+          if (!preserveAlpha) {
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, targetW, targetH);
+          }
+          ctx.drawImage(img, 0, 0, targetW, targetH);
+
+          const attempts: Array<{ mime: string; quality?: number }> = preserveAlpha
+            ? [
+                { mime: 'image/webp', quality: 0.88 },
+                { mime: 'image/png' },
+                { mime: 'image/webp', quality: 0.72 },
+                { mime: 'image/jpeg', quality: 0.82 },
+              ]
+            : [
+                { mime: 'image/webp', quality: 0.82 },
+                { mime: 'image/jpeg', quality: 0.82 },
+                { mime: 'image/jpeg', quality: 0.68 },
+                { mime: 'image/jpeg', quality: 0.54 },
+              ];
+
+          for (const attempt of attempts) {
+            const candidate =
+              attempt.quality !== undefined
+                ? canvas.toDataURL(attempt.mime, attempt.quality)
+                : canvas.toDataURL(attempt.mime);
+            if (candidate && candidate.length <= maxChars) {
+              resolve(candidate);
+              return;
+            }
+          }
         }
-        resolve(dataUrl);
+
+        reject(
+          new Error(
+            'Image is still too large after compression. Please choose a smaller PNG, JPG, or WebP image.'
+          )
+        );
       };
       img.src = String(reader.result);
     };
@@ -110,9 +177,13 @@ async function processUploadedAsset(
 
 export function AdminCmsTab({ cms, navMenuItems, blogPosts }: AdminCmsTabProps) {
   const [form, setForm] = useState(cms);
+  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
+  const dirtyRef = useRef(false);
+
   const [savingLanding, setSavingLanding] = useState(false);
   const [landingSavedToast, setLandingSavedToast] = useState(false);
   const [assetError, setAssetError] = useState('');
+  const [uploadSuccessNote, setUploadSuccessNote] = useState('');
 
   // Header Navbar Menu Editor State
   const [showNavModal, setShowNavModal] = useState(false);
@@ -140,72 +211,109 @@ export function AdminCmsTab({ cms, navMenuItems, blogPosts }: AdminCmsTabProps) 
   const [savingPost, setSavingPost] = useState(false);
 
   useEffect(() => {
-    setForm(cms);
+    if (!dirtyRef.current) {
+      setForm(cms);
+    }
   }, [cms]);
 
+  function updateForm(
+    updater:
+      | Omit<CmsLandingConfig, 'updatedAt'>
+      | ((prev: Omit<CmsLandingConfig, 'updatedAt'>) => Omit<CmsLandingConfig, 'updatedAt'>)
+  ) {
+    dirtyRef.current = true;
+    setHasUnsavedChanges(true);
+    setLandingSavedToast(false);
+    setForm(updater);
+  }
+
   async function handleLogoUpload(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
+    const input = e.currentTarget;
+    const file = input.files?.[0];
+    input.value = '';
     if (!file) return;
     setAssetError('');
+    setUploadSuccessNote('');
     try {
-      const dataUrl = await processUploadedAsset(file, 360, 120, 145000);
-      setForm((prev) => ({ ...prev, logoDataUrl: dataUrl }));
+      const dataUrl = await processUploadedAsset(file, 360, 120, 95000, true);
+      updateForm((prev) => ({ ...prev, logoDataUrl: dataUrl }));
+      setUploadSuccessNote('Header logo loaded. Click "Publish All Site Settings" to make it live.');
     } catch (err) {
       setAssetError(err instanceof Error ? err.message : 'Unable to upload logo.');
     }
   }
 
   async function handleFooterLogoUpload(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
+    const input = e.currentTarget;
+    const file = input.files?.[0];
+    input.value = '';
     if (!file) return;
     setAssetError('');
+    setUploadSuccessNote('');
     try {
-      const dataUrl = await processUploadedAsset(file, 360, 120, 145000);
-      setForm((prev) => ({ ...prev, footerLogoDataUrl: dataUrl }));
+      const dataUrl = await processUploadedAsset(file, 360, 120, 95000, true);
+      updateForm((prev) => ({ ...prev, footerLogoDataUrl: dataUrl }));
+      setUploadSuccessNote('Footer logo loaded. Click "Publish All Site Settings" to make it live.');
     } catch (err) {
       setAssetError(err instanceof Error ? err.message : 'Unable to upload footer logo.');
     }
   }
 
   async function handleFaviconUpload(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
+    const input = e.currentTarget;
+    const file = input.files?.[0];
+    input.value = '';
     if (!file) return;
     setAssetError('');
+    setUploadSuccessNote('');
     try {
-      const dataUrl = await processUploadedAsset(file, 64, 64, 75000);
-      setForm((prev) => ({ ...prev, faviconDataUrl: dataUrl }));
+      const dataUrl = await processUploadedAsset(file, 64, 64, 45000, true);
+      updateForm((prev) => ({ ...prev, faviconDataUrl: dataUrl }));
+      setUploadSuccessNote('Favicon loaded. Click "Publish All Site Settings" to make it live.');
     } catch (err) {
       setAssetError(err instanceof Error ? err.message : 'Unable to upload favicon.');
     }
   }
 
   async function handleReviewPhotoUpload(index: number, e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
+    const input = e.currentTarget;
+    const file = input.files?.[0];
+    input.value = '';
     if (!file) return;
     setAssetError('');
+    setUploadSuccessNote('');
     try {
-      const dataUrl = await processUploadedAsset(file, 180, 180, 48000, true);
-      setForm((prev) => {
+      const dataUrl = await processUploadedAsset(file, 200, 200, 32000, false);
+      updateForm((prev) => {
         const next = [...(prev.founderReviews || DEFAULT_FOUNDER_REVIEWS)];
         next[index] = { ...next[index], photoUrl: dataUrl };
         return { ...prev, founderReviews: next };
       });
+      setUploadSuccessNote(
+        `Reviewer photo #${index + 1} ready. Click "Publish All Site Settings" to save.`
+      );
     } catch (err) {
       setAssetError(err instanceof Error ? err.message : 'Unable to upload reviewer photo.');
     }
   }
 
   async function handleTeamPhotoUpload(index: number, e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
+    const input = e.currentTarget;
+    const file = input.files?.[0];
+    input.value = '';
     if (!file) return;
     setAssetError('');
+    setUploadSuccessNote('');
     try {
-      const dataUrl = await processUploadedAsset(file, 200, 200, 48000, true);
-      setForm((prev) => {
+      const dataUrl = await processUploadedAsset(file, 220, 220, 32000, false);
+      updateForm((prev) => {
         const next = [...(prev.teamMembers || DEFAULT_TEAM_MEMBERS)];
         next[index] = { ...next[index], photoUrl: dataUrl };
         return { ...prev, teamMembers: next };
       });
+      setUploadSuccessNote(
+        `Team photo #${index + 1} ready. Click "Publish All Site Settings" to save.`
+      );
     } catch (err) {
       setAssetError(err instanceof Error ? err.message : 'Unable to upload team member photo.');
     }
@@ -216,65 +324,143 @@ export function AdminCmsTab({ cms, navMenuItems, blogPosts }: AdminCmsTabProps) 
     setSavingLanding(true);
     setLandingSavedToast(false);
     setAssetError('');
+    setUploadSuccessNote('');
+
+    const cleanHeadline = (form.heroHeadline || '').trim().slice(0, 160);
+    const cleanSubheadline = (form.heroSubheadline || '').trim().slice(0, 320);
+    const cleanWhatsapp = (form.whatsappNumber || '').trim().slice(0, 32);
+    const cleanPhoneDisplay = (
+      form.phoneDisplay && form.phoneDisplay !== 'WhatsApp Desk'
+        ? form.phoneDisplay
+        : '+971 50 482 9100'
+    )
+      .trim()
+      .slice(0, 32);
+    const cleanSiteName = (form.siteName || 'venturezoneuae.com').trim().slice(0, 100);
+
+    if (cleanHeadline.length < 5) {
+      setAssetError('Hero H1 Headline must be at least 5 characters.');
+      setSavingLanding(false);
+      return;
+    }
+    if (cleanSubheadline.length < 5) {
+      setAssetError('Hero Subheadline must be at least 5 characters.');
+      setSavingLanding(false);
+      return;
+    }
+    if (cleanWhatsapp.length < 6) {
+      setAssetError('WhatsApp Advisory Number must be at least 6 digits.');
+      setSavingLanding(false);
+      return;
+    }
+    if (cleanPhoneDisplay.length < 4) {
+      setAssetError('Header Click-to-Call Phone must be at least 4 characters.');
+      setSavingLanding(false);
+      return;
+    }
+    if (cleanSiteName.length < 2) {
+      setAssetError('Website / Brand Name must be at least 2 characters.');
+      setSavingLanding(false);
+      return;
+    }
+
+    const zeroVisaPrice = Number(form.zeroVisaPriceAed);
+    const oneVisaPrice = Number(form.oneVisaPriceAed);
+    const mainlandPrice = Number(form.mainlandPriceAed);
+    if (
+      !Number.isFinite(zeroVisaPrice) ||
+      zeroVisaPrice < 1000 ||
+      zeroVisaPrice > 500000 ||
+      !Number.isFinite(oneVisaPrice) ||
+      oneVisaPrice < 1000 ||
+      oneVisaPrice > 500000 ||
+      !Number.isFinite(mainlandPrice) ||
+      mainlandPrice < 1000 ||
+      mainlandPrice > 500000
+    ) {
+      setAssetError('Package base prices (Zero-Visa, 1-Visa, Mainland) must be between AED 1,000 and 500,000.');
+      setSavingLanding(false);
+      return;
+    }
 
     const sanitizedReviews: FounderReviewItem[] = (form.founderReviews || [])
       .slice(0, 8)
-      .map((rev, idx) => ({
-        id: (rev.id || `rev_${idx + 1}`).trim().slice(0, 64),
-        name: (rev.name || 'Founder').trim().slice(0, 100),
-        companyRole: (rev.companyRole || 'UAE Business Owner').trim().slice(0, 120),
-        rating: Math.max(1, Math.min(5, Math.round(Number(rev.rating) || 5))),
-        quote: (rev.quote || 'Verified UAE setup client.').trim().slice(0, 500),
-        photoUrl: (rev.photoUrl || '/assets/portraits/review-1.jpg').trim().slice(0, 50000),
-        dateLabel: (rev.dateLabel || '').trim().slice(0, 60),
-      }));
+      .map((rev, idx) => {
+        const cleanQuote = (rev.quote || '').trim().slice(0, 500);
+        return {
+          id: (rev.id || `rev_${idx + 1}`).trim().slice(0, 64) || `rev_${idx + 1}`,
+          name: (rev.name || '').trim().slice(0, 100) || `Founder ${idx + 1}`,
+          companyRole: (rev.companyRole || '').trim().slice(0, 120) || 'UAE Business Owner',
+          rating: Math.max(1, Math.min(5, Math.round(Number(rev.rating) || 5))),
+          quote: cleanQuote.length >= 3 ? cleanQuote : 'Verified UAE setup client.',
+          photoUrl: (rev.photoUrl || '/assets/portraits/review-1.jpg').trim().slice(0, 50000),
+          dateLabel: (rev.dateLabel || '').trim().slice(0, 60),
+        };
+      });
 
     const sanitizedTeam: TeamMemberItem[] = (form.teamMembers || [])
       .slice(0, 8)
       .map((member, idx) => ({
-        id: (member.id || `team_${idx + 1}`).trim().slice(0, 64),
-        name: (member.name || 'Senior Advisor').trim().slice(0, 100),
-        role: (member.role || 'UAE Business Setup Advisor').trim().slice(0, 120),
+        id: (member.id || `team_${idx + 1}`).trim().slice(0, 64) || `team_${idx + 1}`,
+        name: (member.name || '').trim().slice(0, 100) || `Advisor ${idx + 1}`,
+        role: (member.role || '').trim().slice(0, 120) || 'UAE Business Setup Advisor',
         bio: (member.bio || '').trim().slice(0, 400),
         photoUrl: (member.photoUrl || '/assets/portraits/team-1.jpg').trim().slice(0, 50000),
       }));
 
+    const payload = {
+      heroHeadline: cleanHeadline,
+      heroSubheadline: cleanSubheadline,
+      whatsappNumber: cleanWhatsapp,
+      phoneDisplay: cleanPhoneDisplay,
+      googleRatingScore: (form.googleRatingScore || '4.9/5').trim().slice(0, 16) || '4.9/5',
+      googleReviewCount:
+        (form.googleReviewCount || '300+ Founders').trim().slice(0, 32) || '300+ Founders',
+      googleProfileUrl: normalizeOptionalUrl(form.googleProfileUrl).slice(0, 400),
+      showGoogleReviews: form.showGoogleReviews ?? true,
+      founderReviews: sanitizedReviews,
+      showCompanyCredentials: form.showCompanyCredentials ?? true,
+      companyYearsInBusiness: (form.companyYearsInBusiness || '').trim().slice(0, 80),
+      companyOfficeAddress: (form.companyOfficeAddress || '').trim().slice(0, 240),
+      companyTradeLicense: (form.companyTradeLicense || '').trim().slice(0, 100),
+      companyStory: (form.companyStory || '').trim().slice(0, 600),
+      teamMembers: sanitizedTeam,
+      zeroVisaPriceAed: zeroVisaPrice,
+      oneVisaPriceAed: oneVisaPrice,
+      mainlandPriceAed: mainlandPrice,
+      promoNotice: (form.promoNotice || '').trim().slice(0, 180),
+      siteName: cleanSiteName,
+      logoDataUrl: (form.logoDataUrl || '').slice(0, 150000),
+      footerLogoDataUrl: (form.footerLogoDataUrl || '').slice(0, 150000),
+      faviconDataUrl: (form.faviconDataUrl || '').slice(0, 80000),
+      socialLinkedin: normalizeOptionalUrl(form.socialLinkedin).slice(0, 300),
+      socialInstagram: normalizeOptionalUrl(form.socialInstagram).slice(0, 300),
+      socialX: normalizeOptionalUrl(form.socialX).slice(0, 300),
+      socialYoutube: normalizeOptionalUrl(form.socialYoutube).slice(0, 300),
+      socialFacebook: normalizeOptionalUrl(form.socialFacebook).slice(0, 300),
+    };
+
+    const estimatedBytes = new Blob([JSON.stringify(payload)]).size;
+    if (estimatedBytes > 980000) {
+      setAssetError(
+        'Combined uploaded images exceed the 1MB document limit. Remove or compress one or two images and try again.'
+      );
+      setSavingLanding(false);
+      return;
+    }
+
     try {
       await setDoc(doc(db, 'cmsLanding', 'main'), {
-        heroHeadline: form.heroHeadline.trim().slice(0, 160),
-        heroSubheadline: form.heroSubheadline.trim().slice(0, 320),
-        whatsappNumber: form.whatsappNumber.trim().slice(0, 32),
-        phoneDisplay: (form.phoneDisplay || '+971 50 482 9100').trim().slice(0, 32),
-        googleRatingScore: (form.googleRatingScore || '4.9/5').trim().slice(0, 16),
-        googleReviewCount: (form.googleReviewCount || '300+ Founders').trim().slice(0, 32),
-        googleProfileUrl: (form.googleProfileUrl || '').trim().slice(0, 400),
-        showGoogleReviews: form.showGoogleReviews ?? true,
-        founderReviews: sanitizedReviews,
-        showCompanyCredentials: form.showCompanyCredentials ?? true,
-        companyYearsInBusiness: (form.companyYearsInBusiness || '').trim().slice(0, 80),
-        companyOfficeAddress: (form.companyOfficeAddress || '').trim().slice(0, 240),
-        companyTradeLicense: (form.companyTradeLicense || '').trim().slice(0, 100),
-        companyStory: (form.companyStory || '').trim().slice(0, 600),
-        teamMembers: sanitizedTeam,
-        zeroVisaPriceAed: Number(form.zeroVisaPriceAed),
-        oneVisaPriceAed: Number(form.oneVisaPriceAed),
-        mainlandPriceAed: Number(form.mainlandPriceAed),
-        promoNotice: (form.promoNotice || '').trim().slice(0, 180),
-        siteName: (form.siteName || 'venturezoneuae.com').trim().slice(0, 100),
-        logoDataUrl: (form.logoDataUrl || '').slice(0, 150000),
-        footerLogoDataUrl: (form.footerLogoDataUrl || '').slice(0, 150000),
-        faviconDataUrl: (form.faviconDataUrl || '').slice(0, 80000),
-        socialLinkedin: (form.socialLinkedin || '').trim().slice(0, 300),
-        socialInstagram: (form.socialInstagram || '').trim().slice(0, 300),
-        socialX: (form.socialX || '').trim().slice(0, 300),
-        socialYoutube: (form.socialYoutube || '').trim().slice(0, 300),
-        socialFacebook: (form.socialFacebook || '').trim().slice(0, 300),
+        ...payload,
         updatedAt: serverTimestamp(),
       });
+      dirtyRef.current = false;
+      setHasUnsavedChanges(false);
+      setForm(payload);
       setLandingSavedToast(true);
-      setTimeout(() => setLandingSavedToast(false), 3000);
+      setTimeout(() => setLandingSavedToast(false), 3500);
     } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, 'cmsLanding/main');
+      setAssetError(formatFirestoreWriteError(err, 'cmsLanding/main'));
     } finally {
       setSavingLanding(false);
     }
@@ -347,7 +533,7 @@ export function AdminCmsTab({ cms, navMenuItems, blogPosts }: AdminCmsTabProps) 
       }
       setShowNavModal(false);
     } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, `navMenuItems/${docId}`);
+      setAssetError(formatFirestoreWriteError(err, `navMenuItems/${docId}`));
     } finally {
       setSavingNav(false);
     }
@@ -360,7 +546,7 @@ export function AdminCmsTab({ cms, navMenuItems, blogPosts }: AdminCmsTabProps) 
         updatedAt: serverTimestamp(),
       });
     } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `navMenuItems/${item.id}`);
+      setAssetError(formatFirestoreWriteError(err, `navMenuItems/${item.id}`));
     }
   }
 
@@ -369,7 +555,7 @@ export function AdminCmsTab({ cms, navMenuItems, blogPosts }: AdminCmsTabProps) 
     try {
       await deleteDoc(doc(db, 'navMenuItems', item.id));
     } catch (err) {
-      handleFirestoreError(err, OperationType.DELETE, `navMenuItems/${item.id}`);
+      setAssetError(formatFirestoreWriteError(err, `navMenuItems/${item.id}`));
     }
   }
 
@@ -432,7 +618,7 @@ export function AdminCmsTab({ cms, navMenuItems, blogPosts }: AdminCmsTabProps) 
       }
       setShowPostForm(false);
     } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, 'blogPosts');
+      setAssetError(formatFirestoreWriteError(err, 'blogPosts'));
     } finally {
       setSavingPost(false);
     }
@@ -442,7 +628,7 @@ export function AdminCmsTab({ cms, navMenuItems, blogPosts }: AdminCmsTabProps) 
     try {
       await deleteDoc(doc(db, 'blogPosts', postId));
     } catch (err) {
-      handleFirestoreError(err, OperationType.DELETE, `blogPosts/${postId}`);
+      setAssetError(formatFirestoreWriteError(err, `blogPosts/${postId}`));
     }
   }
 
@@ -450,6 +636,7 @@ export function AdminCmsTab({ cms, navMenuItems, blogPosts }: AdminCmsTabProps) 
     <div className="space-y-6">
       {/* Row 1: Branding, Socials, and Landing Copy */}
       <form
+        noValidate
         onSubmit={handleSaveLanding}
         className="space-y-6 rounded-xl border border-slate-200 bg-white p-6"
       >
@@ -464,6 +651,11 @@ export function AdminCmsTab({ cms, navMenuItems, blogPosts }: AdminCmsTabProps) 
             </p>
           </div>
           <div className="flex items-center gap-3">
+            {hasUnsavedChanges && !landingSavedToast && (
+              <span className="text-xs font-semibold text-amber-700">
+                Unsaved changes — click Publish
+              </span>
+            )}
             {landingSavedToast && (
               <span className="inline-flex items-center gap-1 text-xs font-bold text-[#008A72]">
                 <Check className="h-4 w-4" />
@@ -486,6 +678,11 @@ export function AdminCmsTab({ cms, navMenuItems, blogPosts }: AdminCmsTabProps) 
             {assetError}
           </div>
         )}
+        {uploadSuccessNote && !assetError && (
+          <div className="rounded-lg border border-[#00b294]/30 bg-[#00b294]/10 px-4 py-2.5 text-xs font-medium text-[#00705C]">
+            {uploadSuccessNote}
+          </div>
+        )}
 
         {/* Website / Brand Name + Private Admin URL Notice */}
         <div className="grid grid-cols-1 gap-4 rounded-xl border border-slate-200 bg-[#FAFAFB] p-4 md:grid-cols-12">
@@ -499,7 +696,7 @@ export function AdminCmsTab({ cms, navMenuItems, blogPosts }: AdminCmsTabProps) 
               minLength={2}
               maxLength={100}
               value={form.siteName || 'venturezoneuae.com'}
-              onChange={(e) => setForm({ ...form, siteName: e.target.value })}
+              onChange={(e) => updateForm({ ...form, siteName: e.target.value })}
               placeholder="e.g. venturezoneuae.com"
               className="min-h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold text-[#111827]"
             />
@@ -531,7 +728,7 @@ export function AdminCmsTab({ cms, navMenuItems, blogPosts }: AdminCmsTabProps) 
                 <button
                   type="button"
                   onClick={() =>
-                    setForm({ ...form, logoDataUrl: '/assets/aistudio/Venture-Zone-Logo_0a72a1ee.png' })
+                    updateForm({ ...form, logoDataUrl: '/assets/aistudio/Venture-Zone-Logo_0a72a1ee.png' })
                   }
                   className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500 hover:text-[#ff0031]"
                 >
@@ -548,7 +745,11 @@ export function AdminCmsTab({ cms, navMenuItems, blogPosts }: AdminCmsTabProps) 
                 <img
                   src={form.logoDataUrl || '/assets/aistudio/Venture-Zone-Logo_0a72a1ee.png'}
                   alt="Header logo preview"
-                  className="h-24 w-auto max-w-full object-contain contrast-[1.06] saturate-[1.15]"
+                  className={
+                    form.logoDataUrl?.startsWith('data:')
+                      ? 'max-h-10 w-auto max-w-full object-contain'
+                      : 'h-24 w-auto max-w-full object-contain contrast-[1.06] saturate-[1.15]'
+                  }
                 />
               </div>
               <label className="inline-flex min-h-[40px] cursor-pointer items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-[#111827] hover:border-[#00b294] hover:text-[#008A72]">
@@ -573,7 +774,7 @@ export function AdminCmsTab({ cms, navMenuItems, blogPosts }: AdminCmsTabProps) 
                   <button
                     type="button"
                     onClick={() =>
-                      setForm({
+                      updateForm({
                         ...form,
                         footerLogoDataUrl: '/assets/aistudio/Venture-Zone-Logos-white_949ee09f.png',
                       })
@@ -620,7 +821,7 @@ export function AdminCmsTab({ cms, navMenuItems, blogPosts }: AdminCmsTabProps) 
                 <button
                   type="button"
                   onClick={() =>
-                    setForm({ ...form, faviconDataUrl: '/assets/aistudio/Logo-icon_e4a5711a.png' })
+                    updateForm({ ...form, faviconDataUrl: '/assets/aistudio/Logo-icon_e4a5711a.png' })
                   }
                   className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500 hover:text-[#ff0031]"
                 >
@@ -670,7 +871,7 @@ export function AdminCmsTab({ cms, navMenuItems, blogPosts }: AdminCmsTabProps) 
               <input
                 type="url"
                 value={form.socialLinkedin || ''}
-                onChange={(e) => setForm({ ...form, socialLinkedin: e.target.value })}
+                onChange={(e) => updateForm({ ...form, socialLinkedin: e.target.value })}
                 placeholder="https://linkedin.com/company/..."
                 className="min-h-[38px] w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs"
               />
@@ -682,7 +883,7 @@ export function AdminCmsTab({ cms, navMenuItems, blogPosts }: AdminCmsTabProps) 
               <input
                 type="url"
                 value={form.socialInstagram || ''}
-                onChange={(e) => setForm({ ...form, socialInstagram: e.target.value })}
+                onChange={(e) => updateForm({ ...form, socialInstagram: e.target.value })}
                 placeholder="https://instagram.com/..."
                 className="min-h-[38px] w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs"
               />
@@ -694,7 +895,7 @@ export function AdminCmsTab({ cms, navMenuItems, blogPosts }: AdminCmsTabProps) 
               <input
                 type="url"
                 value={form.socialX || ''}
-                onChange={(e) => setForm({ ...form, socialX: e.target.value })}
+                onChange={(e) => updateForm({ ...form, socialX: e.target.value })}
                 placeholder="https://x.com/..."
                 className="min-h-[38px] w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs"
               />
@@ -706,7 +907,7 @@ export function AdminCmsTab({ cms, navMenuItems, blogPosts }: AdminCmsTabProps) 
               <input
                 type="url"
                 value={form.socialYoutube || ''}
-                onChange={(e) => setForm({ ...form, socialYoutube: e.target.value })}
+                onChange={(e) => updateForm({ ...form, socialYoutube: e.target.value })}
                 placeholder="https://youtube.com/@..."
                 className="min-h-[38px] w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs"
               />
@@ -718,7 +919,7 @@ export function AdminCmsTab({ cms, navMenuItems, blogPosts }: AdminCmsTabProps) 
               <input
                 type="url"
                 value={form.socialFacebook || ''}
-                onChange={(e) => setForm({ ...form, socialFacebook: e.target.value })}
+                onChange={(e) => updateForm({ ...form, socialFacebook: e.target.value })}
                 placeholder="https://facebook.com/..."
                 className="min-h-[38px] w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs"
               />
@@ -739,7 +940,7 @@ export function AdminCmsTab({ cms, navMenuItems, blogPosts }: AdminCmsTabProps) 
                 minLength={5}
                 maxLength={160}
                 value={form.heroHeadline}
-                onChange={(e) => setForm({ ...form, heroHeadline: e.target.value })}
+                onChange={(e) => updateForm({ ...form, heroHeadline: e.target.value })}
                 className="min-h-[42px] w-full rounded-lg border border-slate-300 px-3 text-sm"
               />
             </div>
@@ -754,7 +955,7 @@ export function AdminCmsTab({ cms, navMenuItems, blogPosts }: AdminCmsTabProps) 
                 minLength={5}
                 maxLength={320}
                 value={form.heroSubheadline}
-                onChange={(e) => setForm({ ...form, heroSubheadline: e.target.value })}
+                onChange={(e) => updateForm({ ...form, heroSubheadline: e.target.value })}
                 className="w-full rounded-lg border border-slate-300 p-3 text-sm"
               />
             </div>
@@ -767,7 +968,7 @@ export function AdminCmsTab({ cms, navMenuItems, blogPosts }: AdminCmsTabProps) 
                 type="text"
                 maxLength={180}
                 value={form.promoNotice || ''}
-                onChange={(e) => setForm({ ...form, promoNotice: e.target.value })}
+                onChange={(e) => updateForm({ ...form, promoNotice: e.target.value })}
                 className="min-h-[42px] w-full rounded-lg border border-slate-300 px-3 text-sm"
               />
             </div>
@@ -786,7 +987,7 @@ export function AdminCmsTab({ cms, navMenuItems, blogPosts }: AdminCmsTabProps) 
                   minLength={4}
                   maxLength={32}
                   value={form.phoneDisplay === 'WhatsApp Desk' ? '+971 50 482 9100' : form.phoneDisplay}
-                  onChange={(e) => setForm({ ...form, phoneDisplay: e.target.value })}
+                  onChange={(e) => updateForm({ ...form, phoneDisplay: e.target.value })}
                   placeholder="+971 50 482 9100"
                   className="min-h-[42px] w-full rounded-lg border border-slate-300 px-3 font-mono text-sm"
                 />
@@ -801,7 +1002,7 @@ export function AdminCmsTab({ cms, navMenuItems, blogPosts }: AdminCmsTabProps) 
                   minLength={6}
                   maxLength={32}
                   value={form.whatsappNumber}
-                  onChange={(e) => setForm({ ...form, whatsappNumber: e.target.value })}
+                  onChange={(e) => updateForm({ ...form, whatsappNumber: e.target.value })}
                   placeholder="971504829100"
                   className="min-h-[42px] w-full rounded-lg border border-slate-300 px-3 font-mono text-sm"
                 />
@@ -819,7 +1020,7 @@ export function AdminCmsTab({ cms, navMenuItems, blogPosts }: AdminCmsTabProps) 
                   min={1000}
                   value={form.zeroVisaPriceAed}
                   onChange={(e) =>
-                    setForm({ ...form, zeroVisaPriceAed: Number(e.target.value) })
+                    updateForm({ ...form, zeroVisaPriceAed: Number(e.target.value) })
                   }
                   className="min-h-[42px] w-full rounded-lg border border-slate-300 px-3 font-mono text-sm"
                 />
@@ -834,7 +1035,7 @@ export function AdminCmsTab({ cms, navMenuItems, blogPosts }: AdminCmsTabProps) 
                   min={1000}
                   value={form.oneVisaPriceAed}
                   onChange={(e) =>
-                    setForm({ ...form, oneVisaPriceAed: Number(e.target.value) })
+                    updateForm({ ...form, oneVisaPriceAed: Number(e.target.value) })
                   }
                   className="min-h-[42px] w-full rounded-lg border border-slate-300 px-3 font-mono text-sm"
                 />
@@ -849,7 +1050,7 @@ export function AdminCmsTab({ cms, navMenuItems, blogPosts }: AdminCmsTabProps) 
                   min={1000}
                   value={form.mainlandPriceAed}
                   onChange={(e) =>
-                    setForm({ ...form, mainlandPriceAed: Number(e.target.value) })
+                    updateForm({ ...form, mainlandPriceAed: Number(e.target.value) })
                   }
                   className="min-h-[42px] w-full rounded-lg border border-slate-300 px-3 font-mono text-sm"
                 />
@@ -877,7 +1078,7 @@ export function AdminCmsTab({ cms, navMenuItems, blogPosts }: AdminCmsTabProps) 
               <input
                 type="checkbox"
                 checked={form.showGoogleReviews !== false}
-                onChange={(e) => setForm({ ...form, showGoogleReviews: e.target.checked })}
+                onChange={(e) => updateForm({ ...form, showGoogleReviews: e.target.checked })}
                 className="h-4 w-4 rounded border-slate-300 accent-[#00b294]"
               />
               <span>Show Rating &amp; Reviews on Site</span>
@@ -893,7 +1094,7 @@ export function AdminCmsTab({ cms, navMenuItems, blogPosts }: AdminCmsTabProps) 
                 type="url"
                 maxLength={400}
                 value={form.googleProfileUrl || ''}
-                onChange={(e) => setForm({ ...form, googleProfileUrl: e.target.value })}
+                onChange={(e) => updateForm({ ...form, googleProfileUrl: e.target.value })}
                 placeholder="https://g.page/r/your-google-business-profile"
                 className="min-h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 text-xs"
               />
@@ -908,7 +1109,7 @@ export function AdminCmsTab({ cms, navMenuItems, blogPosts }: AdminCmsTabProps) 
                 minLength={1}
                 maxLength={16}
                 value={form.googleRatingScore}
-                onChange={(e) => setForm({ ...form, googleRatingScore: e.target.value })}
+                onChange={(e) => updateForm({ ...form, googleRatingScore: e.target.value })}
                 placeholder="4.9/5"
                 className="min-h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 font-mono text-xs"
               />
@@ -923,7 +1124,7 @@ export function AdminCmsTab({ cms, navMenuItems, blogPosts }: AdminCmsTabProps) 
                 minLength={1}
                 maxLength={32}
                 value={form.googleReviewCount}
-                onChange={(e) => setForm({ ...form, googleReviewCount: e.target.value })}
+                onChange={(e) => updateForm({ ...form, googleReviewCount: e.target.value })}
                 placeholder="300+ Founders"
                 className="min-h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 text-xs"
               />
@@ -937,7 +1138,7 @@ export function AdminCmsTab({ cms, navMenuItems, blogPosts }: AdminCmsTabProps) 
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={() => setForm({ ...form, founderReviews: DEFAULT_FOUNDER_REVIEWS })}
+                onClick={() => updateForm({ ...form, founderReviews: DEFAULT_FOUNDER_REVIEWS })}
                 className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 text-[11px] font-semibold text-slate-600 hover:text-[#111827]"
               >
                 <RotateCcw className="h-3 w-3" />
@@ -947,7 +1148,7 @@ export function AdminCmsTab({ cms, navMenuItems, blogPosts }: AdminCmsTabProps) 
                 type="button"
                 disabled={(form.founderReviews || []).length >= 8}
                 onClick={() =>
-                  setForm((prev) => ({
+                  updateForm((prev) => ({
                     ...prev,
                     founderReviews: [
                       ...(prev.founderReviews || []),
@@ -1003,7 +1204,7 @@ export function AdminCmsTab({ cms, navMenuItems, blogPosts }: AdminCmsTabProps) 
                     type="button"
                     aria-label={`Remove review ${rev.name}`}
                     onClick={() =>
-                      setForm((prev) => ({
+                      updateForm((prev) => ({
                         ...prev,
                         founderReviews: (prev.founderReviews || []).filter((_, i) => i !== idx),
                       }))
@@ -1024,7 +1225,7 @@ export function AdminCmsTab({ cms, navMenuItems, blogPosts }: AdminCmsTabProps) 
                     onChange={(e) => {
                       const next = [...(form.founderReviews || [])];
                       next[idx] = { ...next[idx], name: e.target.value };
-                      setForm({ ...form, founderReviews: next });
+                      updateForm({ ...form, founderReviews: next });
                     }}
                     placeholder="Reviewer Name"
                     className="min-h-[36px] rounded-lg border border-slate-300 px-2.5 text-xs font-semibold"
@@ -1038,7 +1239,7 @@ export function AdminCmsTab({ cms, navMenuItems, blogPosts }: AdminCmsTabProps) 
                     onChange={(e) => {
                       const next = [...(form.founderReviews || [])];
                       next[idx] = { ...next[idx], companyRole: e.target.value };
-                      setForm({ ...form, founderReviews: next });
+                      updateForm({ ...form, founderReviews: next });
                     }}
                     placeholder="Role & Company"
                     className="min-h-[36px] rounded-lg border border-slate-300 px-2.5 text-xs"
@@ -1053,7 +1254,7 @@ export function AdminCmsTab({ cms, navMenuItems, blogPosts }: AdminCmsTabProps) 
                     onChange={(e) => {
                       const next = [...(form.founderReviews || [])];
                       next[idx] = { ...next[idx], dateLabel: e.target.value };
-                      setForm({ ...form, founderReviews: next });
+                      updateForm({ ...form, founderReviews: next });
                     }}
                     placeholder="Setup Type (e.g. 1-Visa)"
                     className="min-h-[36px] rounded-lg border border-slate-300 px-2.5 text-xs sm:col-span-2"
@@ -1063,7 +1264,7 @@ export function AdminCmsTab({ cms, navMenuItems, blogPosts }: AdminCmsTabProps) 
                     onChange={(e) => {
                       const next = [...(form.founderReviews || [])];
                       next[idx] = { ...next[idx], rating: Number(e.target.value) };
-                      setForm({ ...form, founderReviews: next });
+                      updateForm({ ...form, founderReviews: next });
                     }}
                     className="min-h-[36px] rounded-lg border border-slate-300 bg-white px-2 text-xs font-semibold"
                   >
@@ -1084,7 +1285,7 @@ export function AdminCmsTab({ cms, navMenuItems, blogPosts }: AdminCmsTabProps) 
                   onChange={(e) => {
                     const next = [...(form.founderReviews || [])];
                     next[idx] = { ...next[idx], quote: e.target.value };
-                    setForm({ ...form, founderReviews: next });
+                    updateForm({ ...form, founderReviews: next });
                   }}
                   placeholder="Client testimonial quote..."
                   className="w-full rounded-lg border border-slate-300 p-2 text-xs leading-relaxed"
@@ -1113,7 +1314,7 @@ export function AdminCmsTab({ cms, navMenuItems, blogPosts }: AdminCmsTabProps) 
               <input
                 type="checkbox"
                 checked={form.showCompanyCredentials !== false}
-                onChange={(e) => setForm({ ...form, showCompanyCredentials: e.target.checked })}
+                onChange={(e) => updateForm({ ...form, showCompanyCredentials: e.target.checked })}
                 className="h-4 w-4 rounded border-slate-300 accent-[#00b294]"
               />
               <span>Show Company &amp; Team Section</span>
@@ -1129,7 +1330,7 @@ export function AdminCmsTab({ cms, navMenuItems, blogPosts }: AdminCmsTabProps) 
                 type="text"
                 maxLength={80}
                 value={form.companyYearsInBusiness || ''}
-                onChange={(e) => setForm({ ...form, companyYearsInBusiness: e.target.value })}
+                onChange={(e) => updateForm({ ...form, companyYearsInBusiness: e.target.value })}
                 placeholder="e.g. 8+ Years in Dubai"
                 className="min-h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 text-xs"
               />
@@ -1142,7 +1343,7 @@ export function AdminCmsTab({ cms, navMenuItems, blogPosts }: AdminCmsTabProps) 
                 type="text"
                 maxLength={240}
                 value={form.companyOfficeAddress || ''}
-                onChange={(e) => setForm({ ...form, companyOfficeAddress: e.target.value })}
+                onChange={(e) => updateForm({ ...form, companyOfficeAddress: e.target.value })}
                 placeholder="Boulevard Plaza Tower 1, Downtown Dubai"
                 className="min-h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 text-xs"
               />
@@ -1155,7 +1356,7 @@ export function AdminCmsTab({ cms, navMenuItems, blogPosts }: AdminCmsTabProps) 
                 type="text"
                 maxLength={100}
                 value={form.companyTradeLicense || ''}
-                onChange={(e) => setForm({ ...form, companyTradeLicense: e.target.value })}
+                onChange={(e) => updateForm({ ...form, companyTradeLicense: e.target.value })}
                 placeholder="Optional DET / Free Zone License #"
                 className="min-h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 font-mono text-xs"
               />
@@ -1170,7 +1371,7 @@ export function AdminCmsTab({ cms, navMenuItems, blogPosts }: AdminCmsTabProps) 
               rows={2}
               maxLength={600}
               value={form.companyStory || ''}
-              onChange={(e) => setForm({ ...form, companyStory: e.target.value })}
+              onChange={(e) => updateForm({ ...form, companyStory: e.target.value })}
               placeholder="Short leadership & compliance story shown above the team cards..."
               className="w-full rounded-lg border border-slate-300 bg-white p-2.5 text-xs"
             />
@@ -1184,7 +1385,7 @@ export function AdminCmsTab({ cms, navMenuItems, blogPosts }: AdminCmsTabProps) 
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={() => setForm({ ...form, teamMembers: DEFAULT_TEAM_MEMBERS })}
+                onClick={() => updateForm({ ...form, teamMembers: DEFAULT_TEAM_MEMBERS })}
                 className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 text-[11px] font-semibold text-slate-600 hover:text-[#111827]"
               >
                 <RotateCcw className="h-3 w-3" />
@@ -1194,7 +1395,7 @@ export function AdminCmsTab({ cms, navMenuItems, blogPosts }: AdminCmsTabProps) 
                 type="button"
                 disabled={(form.teamMembers || []).length >= 8}
                 onClick={() =>
-                  setForm((prev) => ({
+                  updateForm((prev) => ({
                     ...prev,
                     teamMembers: [
                       ...(prev.teamMembers || []),
@@ -1248,7 +1449,7 @@ export function AdminCmsTab({ cms, navMenuItems, blogPosts }: AdminCmsTabProps) 
                     type="button"
                     aria-label={`Remove team member ${member.name}`}
                     onClick={() =>
-                      setForm((prev) => ({
+                      updateForm((prev) => ({
                         ...prev,
                         teamMembers: (prev.teamMembers || []).filter((_, i) => i !== idx),
                       }))
@@ -1268,7 +1469,7 @@ export function AdminCmsTab({ cms, navMenuItems, blogPosts }: AdminCmsTabProps) 
                   onChange={(e) => {
                     const next = [...(form.teamMembers || [])];
                     next[idx] = { ...next[idx], name: e.target.value };
-                    setForm({ ...form, teamMembers: next });
+                    updateForm({ ...form, teamMembers: next });
                   }}
                   placeholder="Full Name"
                   className="min-h-[36px] w-full rounded-lg border border-slate-300 px-2.5 text-xs font-semibold"
@@ -1282,7 +1483,7 @@ export function AdminCmsTab({ cms, navMenuItems, blogPosts }: AdminCmsTabProps) 
                   onChange={(e) => {
                     const next = [...(form.teamMembers || [])];
                     next[idx] = { ...next[idx], role: e.target.value };
-                    setForm({ ...form, teamMembers: next });
+                    updateForm({ ...form, teamMembers: next });
                   }}
                   placeholder="Title / Role"
                   className="min-h-[36px] w-full rounded-lg border border-slate-300 px-2.5 text-xs"
@@ -1294,7 +1495,7 @@ export function AdminCmsTab({ cms, navMenuItems, blogPosts }: AdminCmsTabProps) 
                   onChange={(e) => {
                     const next = [...(form.teamMembers || [])];
                     next[idx] = { ...next[idx], bio: e.target.value };
-                    setForm({ ...form, teamMembers: next });
+                    updateForm({ ...form, teamMembers: next });
                   }}
                   placeholder="Short advisor bio..."
                   className="w-full rounded-lg border border-slate-300 p-2 text-xs leading-relaxed"
@@ -1303,21 +1504,38 @@ export function AdminCmsTab({ cms, navMenuItems, blogPosts }: AdminCmsTabProps) 
             ))}
           </div>
 
-          <div className="flex items-center justify-end gap-3 border-t border-slate-200 pt-3">
-            {landingSavedToast && (
-              <span className="inline-flex items-center gap-1 text-xs font-bold text-[#008A72]">
-                <Check className="h-4 w-4" />
-                <span>Saved &amp; Live</span>
-              </span>
+          <div className="space-y-3 border-t border-slate-200 pt-3">
+            {assetError && (
+              <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-xs font-medium text-red-700">
+                {assetError}
+              </div>
             )}
-            <button
-              type="submit"
-              disabled={savingLanding}
-              className="inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-[#ff0031] px-5 text-xs font-bold text-white hover:bg-[#D90029] disabled:opacity-60"
-            >
-              {savingLanding && <Loader2 className="h-4 w-4 animate-spin" />}
-              <span>{savingLanding ? 'Publishing...' : 'Publish All Site Settings'}</span>
-            </button>
+            {uploadSuccessNote && !assetError && (
+              <div className="rounded-lg border border-[#00b294]/30 bg-[#00b294]/10 px-4 py-2.5 text-xs font-medium text-[#00705C]">
+                {uploadSuccessNote}
+              </div>
+            )}
+            <div className="flex flex-wrap items-center justify-end gap-3">
+              {hasUnsavedChanges && !landingSavedToast && (
+                <span className="text-xs font-semibold text-amber-700">
+                  Unsaved changes — click Publish to update live site
+                </span>
+              )}
+              {landingSavedToast && (
+                <span className="inline-flex items-center gap-1 text-xs font-bold text-[#008A72]">
+                  <Check className="h-4 w-4" />
+                  <span>Saved &amp; Live</span>
+                </span>
+              )}
+              <button
+                type="submit"
+                disabled={savingLanding}
+                className="inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-[#ff0031] px-5 text-xs font-bold text-white hover:bg-[#D90029] disabled:opacity-60"
+              >
+                {savingLanding && <Loader2 className="h-4 w-4 animate-spin" />}
+                <span>{savingLanding ? 'Publishing...' : 'Publish All Site Settings'}</span>
+              </button>
+            </div>
           </div>
         </div>
       </form>

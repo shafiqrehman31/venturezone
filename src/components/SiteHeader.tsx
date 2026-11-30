@@ -82,7 +82,11 @@ export function SiteHeader({
             <img
               src={logoDataUrl || '/assets/aistudio/Venture-Zone-Logo_0a72a1ee.png'}
               alt={brandName}
-              className="h-[110px] sm:h-[118px] md:h-[126px] lg:h-[132px] w-auto max-w-[120px] sm:max-w-[130px] md:max-w-[140px] lg:max-w-[148px] object-contain contrast-[1.06] saturate-[1.18] [image-rendering:-webkit-optimize-contrast]"
+              className={
+                logoDataUrl?.startsWith('data:')
+                  ? 'max-h-10 w-auto max-w-[170px] object-contain [image-rendering:-webkit-optimize-contrast]'
+                  : 'h-[110px] sm:h-[118px] md:h-[126px] lg:h-[132px] w-auto max-w-[120px] sm:max-w-[130px] md:max-w-[140px] lg:max-w-[148px] object-contain contrast-[1.06] saturate-[1.18] [image-rendering:-webkit-optimize-contrast]'
+              }
             />
           </div>
         </button>
