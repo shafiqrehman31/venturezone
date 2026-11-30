@@ -85,6 +85,24 @@ export interface InventoryAlert {
   updatedAt?: Timestamp | null;
 }
 
+export interface FounderReviewItem {
+  id: string;
+  name: string;
+  companyRole: string;
+  rating: number;
+  quote: string;
+  photoUrl: string;
+  dateLabel?: string;
+}
+
+export interface TeamMemberItem {
+  id: string;
+  name: string;
+  role: string;
+  bio: string;
+  photoUrl: string;
+}
+
 export interface CmsLandingConfig {
   heroHeadline: string;
   heroSubheadline: string;
@@ -92,6 +110,15 @@ export interface CmsLandingConfig {
   phoneDisplay: string;
   googleRatingScore: string;
   googleReviewCount: string;
+  googleProfileUrl?: string;
+  showGoogleReviews?: boolean;
+  founderReviews?: FounderReviewItem[];
+  showCompanyCredentials?: boolean;
+  companyYearsInBusiness?: string;
+  companyOfficeAddress?: string;
+  companyTradeLicense?: string;
+  companyStory?: string;
+  teamMembers?: TeamMemberItem[];
   zeroVisaPriceAed: number;
   oneVisaPriceAed: number;
   mainlandPriceAed: number;

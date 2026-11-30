@@ -30,8 +30,10 @@ import {
 import {
   DEFAULT_BLOG_POSTS,
   DEFAULT_CMS_LANDING,
+  DEFAULT_FOUNDER_REVIEWS,
   DEFAULT_INVENTORY_SEED,
   DEFAULT_NAV_MENU_ITEMS,
+  DEFAULT_TEAM_MEMBERS,
 } from '../data/defaults';
 import { OperationType, auth, db, handleFirestoreError } from '../lib/firebase';
 import { safeReadJson } from '../lib/safeJson';
@@ -102,6 +104,9 @@ export function AdminDashboard({ user, onViewSite }: AdminDashboardProps) {
         } else {
           const existingCms = cmsSnap.docs[0].data() as CmsLandingConfig;
           const isLegacyName = !existingCms.siteName || existingCms.siteName === 'Meridian Setup';
+          const isLegacyPhone = !existingCms.phoneDisplay || existingCms.phoneDisplay === 'WhatsApp Desk';
+          const needsReviewsSeed = !Array.isArray(existingCms.founderReviews);
+          const needsTeamSeed = !Array.isArray(existingCms.teamMembers);
           const needsZero = [12500, 11500, 5000].includes(existingCms.zeroVisaPriceAed);
           const needsOne = [18900, 17900, 10900].includes(existingCms.oneVisaPriceAed);
           const needsMainland = [24500, 23500, 12900].includes(existingCms.mainlandPriceAed);
@@ -110,12 +115,37 @@ export function AdminDashboard({ user, onViewSite }: AdminDashboardProps) {
             existingCms.promoNotice?.startsWith('Special Offer · AED 1,000 Off') ||
             existingCms.promoNotice?.startsWith('Lowest Price Guarantee');
 
-          if (isLegacyName || needsZero || needsOne || needsMainland || needsPromo) {
+          if (
+            isLegacyName ||
+            isLegacyPhone ||
+            needsReviewsSeed ||
+            needsTeamSeed ||
+            needsZero ||
+            needsOne ||
+            needsMainland ||
+            needsPromo
+          ) {
             batch.update(doc(db, 'cmsLanding', 'main'), {
-              ...(isLegacyName
+              ...(isLegacyName ? { siteName: DEFAULT_CMS_LANDING.siteName } : {}),
+              ...(isLegacyPhone ? { phoneDisplay: DEFAULT_CMS_LANDING.phoneDisplay } : {}),
+              ...(needsReviewsSeed
                 ? {
-                    siteName: DEFAULT_CMS_LANDING.siteName,
-                    phoneDisplay: DEFAULT_CMS_LANDING.phoneDisplay,
+                    googleProfileUrl: existingCms.googleProfileUrl ?? '',
+                    showGoogleReviews: existingCms.showGoogleReviews ?? true,
+                    founderReviews: DEFAULT_FOUNDER_REVIEWS,
+                  }
+                : {}),
+              ...(needsTeamSeed
+                ? {
+                    showCompanyCredentials: existingCms.showCompanyCredentials ?? true,
+                    companyYearsInBusiness:
+                      existingCms.companyYearsInBusiness ?? DEFAULT_CMS_LANDING.companyYearsInBusiness,
+                    companyOfficeAddress:
+                      existingCms.companyOfficeAddress ?? DEFAULT_CMS_LANDING.companyOfficeAddress,
+                    companyTradeLicense:
+                      existingCms.companyTradeLicense ?? DEFAULT_CMS_LANDING.companyTradeLicense,
+                    companyStory: existingCms.companyStory ?? DEFAULT_CMS_LANDING.companyStory,
+                    teamMembers: DEFAULT_TEAM_MEMBERS,
                   }
                 : {}),
               ...(needsZero ? { zeroVisaPriceAed: DEFAULT_CMS_LANDING.zeroVisaPriceAed } : {}),
@@ -260,13 +290,30 @@ export function AdminDashboard({ user, onViewSite }: AdminDashboardProps) {
         if (snap.exists()) {
           const data = snap.data() as CmsLandingConfig;
           const isLegacy = !data.siteName || data.siteName === 'Meridian Setup';
+          const isLegacyPhone = !data.phoneDisplay || data.phoneDisplay === 'WhatsApp Desk';
           setCms({
             heroHeadline: data.heroHeadline,
             heroSubheadline: data.heroSubheadline,
             whatsappNumber: data.whatsappNumber,
-            phoneDisplay: data.phoneDisplay || DEFAULT_CMS_LANDING.phoneDisplay,
+            phoneDisplay: isLegacyPhone ? DEFAULT_CMS_LANDING.phoneDisplay : data.phoneDisplay,
             googleRatingScore: data.googleRatingScore,
             googleReviewCount: data.googleReviewCount,
+            googleProfileUrl: data.googleProfileUrl || '',
+            showGoogleReviews: data.showGoogleReviews ?? true,
+            founderReviews: Array.isArray(data.founderReviews)
+              ? data.founderReviews
+              : DEFAULT_FOUNDER_REVIEWS,
+            showCompanyCredentials: data.showCompanyCredentials ?? true,
+            companyYearsInBusiness:
+              data.companyYearsInBusiness ?? DEFAULT_CMS_LANDING.companyYearsInBusiness,
+            companyOfficeAddress:
+              data.companyOfficeAddress ?? DEFAULT_CMS_LANDING.companyOfficeAddress,
+            companyTradeLicense:
+              data.companyTradeLicense ?? DEFAULT_CMS_LANDING.companyTradeLicense,
+            companyStory: data.companyStory ?? DEFAULT_CMS_LANDING.companyStory,
+            teamMembers: Array.isArray(data.teamMembers)
+              ? data.teamMembers
+              : DEFAULT_TEAM_MEMBERS,
             zeroVisaPriceAed: data.zeroVisaPriceAed,
             oneVisaPriceAed: data.oneVisaPriceAed,
             mainlandPriceAed: data.mainlandPriceAed,

@@ -370,6 +370,62 @@
           "minLength": 1,
           "maxLength": 32
         },
+        "googleProfileUrl": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "showGoogleReviews": {
+          "type": "boolean"
+        },
+        "founderReviews": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string", "maxLength": 64 },
+              "name": { "type": "string", "maxLength": 100 },
+              "companyRole": { "type": "string", "maxLength": 120 },
+              "rating": { "type": "number" },
+              "quote": { "type": "string", "maxLength": 500 },
+              "photoUrl": { "type": "string", "maxLength": 50000 },
+              "dateLabel": { "type": "string", "maxLength": 60 }
+            }
+          }
+        },
+        "showCompanyCredentials": {
+          "type": "boolean"
+        },
+        "companyYearsInBusiness": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "companyOfficeAddress": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "companyTradeLicense": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "companyStory": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "teamMembers": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string", "maxLength": 64 },
+              "name": { "type": "string", "maxLength": 100 },
+              "role": { "type": "string", "maxLength": 120 },
+              "bio": { "type": "string", "maxLength": 400 },
+              "photoUrl": { "type": "string", "maxLength": 50000 }
+            }
+          }
+        },
         "zeroVisaPriceAed": {
           "type": "number"
         },

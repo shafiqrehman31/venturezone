@@ -9,6 +9,7 @@ import {
   updateDoc,
 } from 'firebase/firestore';
 import {
+  Building2,
   Check,
   Edit3,
   Eye,
@@ -17,12 +18,27 @@ import {
   Link2,
   Loader2,
   Navigation,
+  Phone,
   Plus,
   RotateCcw,
+  Star,
   Trash2,
+  Users,
 } from 'lucide-react';
+import { DEFAULT_FOUNDER_REVIEWS, DEFAULT_TEAM_MEMBERS } from '../data/defaults';
 import { OperationType, db, handleFirestoreError } from '../lib/firebase';
-import type { BlogPost, CmsLandingConfig, NavMenuItem } from '../types/domain';
+import {
+  buildMonogramAvatar,
+  resolveReviewPortrait,
+  resolveTeamPortrait,
+} from '../lib/portraitAssets';
+import type {
+  BlogPost,
+  CmsLandingConfig,
+  FounderReviewItem,
+  NavMenuItem,
+  TeamMemberItem,
+} from '../types/domain';
 
 interface AdminCmsTabProps {
   cms: Omit<CmsLandingConfig, 'updatedAt'>;
@@ -42,7 +58,8 @@ async function processUploadedAsset(
   file: File,
   maxWidth: number,
   maxHeight: number,
-  maxChars: number
+  maxChars: number,
+  preferWebp = false
 ): Promise<string> {
   if (file.type === 'image/svg+xml') {
     const svgText = await file.text();
@@ -72,9 +89,10 @@ async function processUploadedAsset(
           return;
         }
         ctx.drawImage(img, 0, 0, targetW, targetH);
-        const dataUrl = canvas.toDataURL('image/png', 0.9);
+        const primaryMime = preferWebp ? 'image/webp' : 'image/png';
+        const dataUrl = canvas.toDataURL(primaryMime, preferWebp ? 0.84 : 0.9);
         if (dataUrl.length > maxChars) {
-          const compressed = canvas.toDataURL('image/webp', 0.8);
+          const compressed = canvas.toDataURL('image/webp', 0.72);
           if (compressed.length > maxChars) {
             reject(new Error('Image exceeds storage limit even after resizing. Try a smaller image.'));
             return;
@@ -161,19 +179,83 @@ export function AdminCmsTab({ cms, navMenuItems, blogPosts }: AdminCmsTabProps) 
     }
   }
 
+  async function handleReviewPhotoUpload(index: number, e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setAssetError('');
+    try {
+      const dataUrl = await processUploadedAsset(file, 180, 180, 48000, true);
+      setForm((prev) => {
+        const next = [...(prev.founderReviews || DEFAULT_FOUNDER_REVIEWS)];
+        next[index] = { ...next[index], photoUrl: dataUrl };
+        return { ...prev, founderReviews: next };
+      });
+    } catch (err) {
+      setAssetError(err instanceof Error ? err.message : 'Unable to upload reviewer photo.');
+    }
+  }
+
+  async function handleTeamPhotoUpload(index: number, e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setAssetError('');
+    try {
+      const dataUrl = await processUploadedAsset(file, 200, 200, 48000, true);
+      setForm((prev) => {
+        const next = [...(prev.teamMembers || DEFAULT_TEAM_MEMBERS)];
+        next[index] = { ...next[index], photoUrl: dataUrl };
+        return { ...prev, teamMembers: next };
+      });
+    } catch (err) {
+      setAssetError(err instanceof Error ? err.message : 'Unable to upload team member photo.');
+    }
+  }
+
   async function handleSaveLanding(e: React.FormEvent) {
     e.preventDefault();
     setSavingLanding(true);
     setLandingSavedToast(false);
     setAssetError('');
+
+    const sanitizedReviews: FounderReviewItem[] = (form.founderReviews || [])
+      .slice(0, 8)
+      .map((rev, idx) => ({
+        id: (rev.id || `rev_${idx + 1}`).trim().slice(0, 64),
+        name: (rev.name || 'Founder').trim().slice(0, 100),
+        companyRole: (rev.companyRole || 'UAE Business Owner').trim().slice(0, 120),
+        rating: Math.max(1, Math.min(5, Math.round(Number(rev.rating) || 5))),
+        quote: (rev.quote || 'Verified UAE setup client.').trim().slice(0, 500),
+        photoUrl: (rev.photoUrl || '/assets/portraits/review-1.jpg').trim().slice(0, 50000),
+        dateLabel: (rev.dateLabel || '').trim().slice(0, 60),
+      }));
+
+    const sanitizedTeam: TeamMemberItem[] = (form.teamMembers || [])
+      .slice(0, 8)
+      .map((member, idx) => ({
+        id: (member.id || `team_${idx + 1}`).trim().slice(0, 64),
+        name: (member.name || 'Senior Advisor').trim().slice(0, 100),
+        role: (member.role || 'UAE Business Setup Advisor').trim().slice(0, 120),
+        bio: (member.bio || '').trim().slice(0, 400),
+        photoUrl: (member.photoUrl || '/assets/portraits/team-1.jpg').trim().slice(0, 50000),
+      }));
+
     try {
       await setDoc(doc(db, 'cmsLanding', 'main'), {
         heroHeadline: form.heroHeadline.trim().slice(0, 160),
         heroSubheadline: form.heroSubheadline.trim().slice(0, 320),
         whatsappNumber: form.whatsappNumber.trim().slice(0, 32),
-        phoneDisplay: 'WhatsApp Desk',
-        googleRatingScore: form.googleRatingScore.trim().slice(0, 16),
-        googleReviewCount: form.googleReviewCount.trim().slice(0, 32),
+        phoneDisplay: (form.phoneDisplay || '+971 50 482 9100').trim().slice(0, 32),
+        googleRatingScore: (form.googleRatingScore || '4.9/5').trim().slice(0, 16),
+        googleReviewCount: (form.googleReviewCount || '300+ Founders').trim().slice(0, 32),
+        googleProfileUrl: (form.googleProfileUrl || '').trim().slice(0, 400),
+        showGoogleReviews: form.showGoogleReviews ?? true,
+        founderReviews: sanitizedReviews,
+        showCompanyCredentials: form.showCompanyCredentials ?? true,
+        companyYearsInBusiness: (form.companyYearsInBusiness || '').trim().slice(0, 80),
+        companyOfficeAddress: (form.companyOfficeAddress || '').trim().slice(0, 240),
+        companyTradeLicense: (form.companyTradeLicense || '').trim().slice(0, 100),
+        companyStory: (form.companyStory || '').trim().slice(0, 600),
+        teamMembers: sanitizedTeam,
         zeroVisaPriceAed: Number(form.zeroVisaPriceAed),
         oneVisaPriceAed: Number(form.oneVisaPriceAed),
         mainlandPriceAed: Number(form.mainlandPriceAed),
@@ -692,17 +774,38 @@ export function AdminCmsTab({ cms, navMenuItems, blogPosts }: AdminCmsTabProps) 
           </div>
 
           <div className="space-y-3">
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">
-                WhatsApp Advisory Number (Digits Only, Kept Active Without Phone Line)
-              </label>
-              <input
-                type="text"
-                required
-                value={form.whatsappNumber}
-                onChange={(e) => setForm({ ...form, whatsappNumber: e.target.value })}
-                className="min-h-[42px] w-full rounded-lg border border-slate-300 px-3 font-mono text-sm"
-              />
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-slate-700">
+                  <Phone className="h-3.5 w-3.5 text-[#ff0031]" />
+                  <span>Header Click-to-Call Phone</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  minLength={4}
+                  maxLength={32}
+                  value={form.phoneDisplay === 'WhatsApp Desk' ? '+971 50 482 9100' : form.phoneDisplay}
+                  onChange={(e) => setForm({ ...form, phoneDisplay: e.target.value })}
+                  placeholder="+971 50 482 9100"
+                  className="min-h-[42px] w-full rounded-lg border border-slate-300 px-3 font-mono text-sm"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  WhatsApp Advisory Number (Digits Only)
+                </label>
+                <input
+                  type="text"
+                  required
+                  minLength={6}
+                  maxLength={32}
+                  value={form.whatsappNumber}
+                  onChange={(e) => setForm({ ...form, whatsappNumber: e.target.value })}
+                  placeholder="971504829100"
+                  className="min-h-[42px] w-full rounded-lg border border-slate-300 px-3 font-mono text-sm"
+                />
+              </div>
             </div>
 
             <div className="grid grid-cols-3 gap-3">
@@ -752,6 +855,469 @@ export function AdminCmsTab({ cms, navMenuItems, blogPosts }: AdminCmsTabProps) 
                 />
               </div>
             </div>
+          </div>
+        </div>
+
+        {/* Google Business Profile & Founder Reviews CMS */}
+        <div className="space-y-4 rounded-xl border border-slate-200 bg-[#FAFAFB] p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
+            <div>
+              <div className="flex items-center gap-2">
+                <Star className="h-4 w-4 fill-[#ff0031] text-[#ff0031]" />
+                <h4 className="font-display text-sm font-bold text-[#111827]">
+                  Google Business Profile &amp; Founder Testimonials
+                </h4>
+              </div>
+              <p className="mt-0.5 text-xs text-slate-500">
+                Link your verified Google Business Profile URL and customize founder reviews. Toggle
+                off if you want to hide the rating claim &amp; reviews section.
+              </p>
+            </div>
+            <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-[#111827]">
+              <input
+                type="checkbox"
+                checked={form.showGoogleReviews !== false}
+                onChange={(e) => setForm({ ...form, showGoogleReviews: e.target.checked })}
+                className="h-4 w-4 rounded border-slate-300 accent-[#00b294]"
+              />
+              <span>Show Rating &amp; Reviews on Site</span>
+            </label>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-12">
+            <div className="md:col-span-6">
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Google Business Profile Link (Optional — Links Rating Badge to Google)
+              </label>
+              <input
+                type="url"
+                maxLength={400}
+                value={form.googleProfileUrl || ''}
+                onChange={(e) => setForm({ ...form, googleProfileUrl: e.target.value })}
+                placeholder="https://g.page/r/your-google-business-profile"
+                className="min-h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 text-xs"
+              />
+            </div>
+            <div className="md:col-span-3">
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Rating Score
+              </label>
+              <input
+                type="text"
+                required
+                minLength={1}
+                maxLength={16}
+                value={form.googleRatingScore}
+                onChange={(e) => setForm({ ...form, googleRatingScore: e.target.value })}
+                placeholder="4.9/5"
+                className="min-h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 font-mono text-xs"
+              />
+            </div>
+            <div className="md:col-span-3">
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Review Count Label
+              </label>
+              <input
+                type="text"
+                required
+                minLength={1}
+                maxLength={32}
+                value={form.googleReviewCount}
+                onChange={(e) => setForm({ ...form, googleReviewCount: e.target.value })}
+                placeholder="300+ Founders"
+                className="min-h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 text-xs"
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <span className="text-xs font-bold text-[#111827]">
+              Named Founder Testimonials ({(form.founderReviews || []).length}/8)
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setForm({ ...form, founderReviews: DEFAULT_FOUNDER_REVIEWS })}
+                className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 text-[11px] font-semibold text-slate-600 hover:text-[#111827]"
+              >
+                <RotateCcw className="h-3 w-3" />
+                <span>Reset Defaults</span>
+              </button>
+              <button
+                type="button"
+                disabled={(form.founderReviews || []).length >= 8}
+                onClick={() =>
+                  setForm((prev) => ({
+                    ...prev,
+                    founderReviews: [
+                      ...(prev.founderReviews || []),
+                      {
+                        id: `rev_${Date.now()}`,
+                        name: 'New Client',
+                        companyRole: 'Founder, Dubai Company',
+                        rating: 5,
+                        quote: 'Fast transparent setup with clear fee breakdown.',
+                        photoUrl: '/assets/portraits/review-1.jpg',
+                        dateLabel: 'Verified Client',
+                      },
+                    ],
+                  }))
+                }
+                className="inline-flex min-h-[34px] items-center gap-1 rounded-lg bg-[#111827] px-3 text-[11px] font-bold text-white hover:bg-[#ff0031] disabled:opacity-50"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>Add Review</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+            {(form.founderReviews || []).map((rev, idx) => (
+              <div
+                key={rev.id || idx}
+                className="space-y-2.5 rounded-xl border border-slate-200 bg-white p-3.5"
+              >
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5">
+                    <img
+                      src={resolveReviewPortrait(rev.photoUrl, rev.id, idx, rev.name)}
+                      alt={rev.name}
+                      onError={(e) => {
+                        const avatar = buildMonogramAvatar(rev.name, '#ff0031');
+                        if (e.currentTarget.src !== avatar) e.currentTarget.src = avatar;
+                      }}
+                      className="h-11 w-11 shrink-0 rounded-full border border-slate-200 object-cover object-top"
+                    />
+                    <label className="inline-flex min-h-[32px] cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-[#FAFAFB] px-2.5 text-[11px] font-semibold text-[#111827] hover:border-[#00b294]">
+                      <ImagePlus className="h-3.5 w-3.5 text-[#00b294]" />
+                      <span>Upload Photo</span>
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        onChange={(e) => handleReviewPhotoUpload(idx, e)}
+                        className="sr-only"
+                      />
+                    </label>
+                  </div>
+                  <button
+                    type="button"
+                    aria-label={`Remove review ${rev.name}`}
+                    onClick={() =>
+                      setForm((prev) => ({
+                        ...prev,
+                        founderReviews: (prev.founderReviews || []).filter((_, i) => i !== idx),
+                      }))
+                    }
+                    className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-400 hover:border-[#ff0031] hover:text-[#ff0031]"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <input
+                    type="text"
+                    required
+                    minLength={1}
+                    maxLength={100}
+                    value={rev.name}
+                    onChange={(e) => {
+                      const next = [...(form.founderReviews || [])];
+                      next[idx] = { ...next[idx], name: e.target.value };
+                      setForm({ ...form, founderReviews: next });
+                    }}
+                    placeholder="Reviewer Name"
+                    className="min-h-[36px] rounded-lg border border-slate-300 px-2.5 text-xs font-semibold"
+                  />
+                  <input
+                    type="text"
+                    required
+                    minLength={1}
+                    maxLength={120}
+                    value={rev.companyRole}
+                    onChange={(e) => {
+                      const next = [...(form.founderReviews || [])];
+                      next[idx] = { ...next[idx], companyRole: e.target.value };
+                      setForm({ ...form, founderReviews: next });
+                    }}
+                    placeholder="Role & Company"
+                    className="min-h-[36px] rounded-lg border border-slate-300 px-2.5 text-xs"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                  <input
+                    type="text"
+                    maxLength={60}
+                    value={rev.dateLabel || ''}
+                    onChange={(e) => {
+                      const next = [...(form.founderReviews || [])];
+                      next[idx] = { ...next[idx], dateLabel: e.target.value };
+                      setForm({ ...form, founderReviews: next });
+                    }}
+                    placeholder="Setup Type (e.g. 1-Visa)"
+                    className="min-h-[36px] rounded-lg border border-slate-300 px-2.5 text-xs sm:col-span-2"
+                  />
+                  <select
+                    value={rev.rating}
+                    onChange={(e) => {
+                      const next = [...(form.founderReviews || [])];
+                      next[idx] = { ...next[idx], rating: Number(e.target.value) };
+                      setForm({ ...form, founderReviews: next });
+                    }}
+                    className="min-h-[36px] rounded-lg border border-slate-300 bg-white px-2 text-xs font-semibold"
+                  >
+                    {[5, 4, 3, 2, 1].map((r) => (
+                      <option key={r} value={r}>
+                        {r} Stars
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <textarea
+                  rows={2}
+                  required
+                  minLength={3}
+                  maxLength={500}
+                  value={rev.quote}
+                  onChange={(e) => {
+                    const next = [...(form.founderReviews || [])];
+                    next[idx] = { ...next[idx], quote: e.target.value };
+                    setForm({ ...form, founderReviews: next });
+                  }}
+                  placeholder="Client testimonial quote..."
+                  className="w-full rounded-lg border border-slate-300 p-2 text-xs leading-relaxed"
+                />
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Who's Behind the Company & Team Credentials CMS */}
+        <div className="space-y-4 rounded-xl border border-slate-200 bg-[#FAFAFB] p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
+            <div>
+              <div className="flex items-center gap-2">
+                <Building2 className="h-4 w-4 text-[#008A72]" />
+                <h4 className="font-display text-sm font-bold text-[#111827]">
+                  Who&apos;s Behind the Company (Years, Address, License &amp; Team)
+                </h4>
+              </div>
+              <p className="mt-0.5 text-xs text-slate-500">
+                Update your real company years in business, Dubai office address, optional trade
+                license number, and leadership team photos.
+              </p>
+            </div>
+            <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-[#111827]">
+              <input
+                type="checkbox"
+                checked={form.showCompanyCredentials !== false}
+                onChange={(e) => setForm({ ...form, showCompanyCredentials: e.target.checked })}
+                className="h-4 w-4 rounded border-slate-300 accent-[#00b294]"
+              />
+              <span>Show Company &amp; Team Section</span>
+            </label>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Years in Business
+              </label>
+              <input
+                type="text"
+                maxLength={80}
+                value={form.companyYearsInBusiness || ''}
+                onChange={(e) => setForm({ ...form, companyYearsInBusiness: e.target.value })}
+                placeholder="e.g. 8+ Years in Dubai"
+                className="min-h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 text-xs"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Dubai Office Address
+              </label>
+              <input
+                type="text"
+                maxLength={240}
+                value={form.companyOfficeAddress || ''}
+                onChange={(e) => setForm({ ...form, companyOfficeAddress: e.target.value })}
+                placeholder="Boulevard Plaza Tower 1, Downtown Dubai"
+                className="min-h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 text-xs"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Trade License Number (Optional — leave blank to hide)
+              </label>
+              <input
+                type="text"
+                maxLength={100}
+                value={form.companyTradeLicense || ''}
+                onChange={(e) => setForm({ ...form, companyTradeLicense: e.target.value })}
+                placeholder="Optional DET / Free Zone License #"
+                className="min-h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 font-mono text-xs"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">
+              Company Background Summary
+            </label>
+            <textarea
+              rows={2}
+              maxLength={600}
+              value={form.companyStory || ''}
+              onChange={(e) => setForm({ ...form, companyStory: e.target.value })}
+              placeholder="Short leadership & compliance story shown above the team cards..."
+              className="w-full rounded-lg border border-slate-300 bg-white p-2.5 text-xs"
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <span className="flex items-center gap-1.5 text-xs font-bold text-[#111827]">
+              <Users className="h-3.5 w-3.5 text-[#008A72]" />
+              <span>Leadership &amp; Advisor Team ({(form.teamMembers || []).length}/8)</span>
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setForm({ ...form, teamMembers: DEFAULT_TEAM_MEMBERS })}
+                className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 text-[11px] font-semibold text-slate-600 hover:text-[#111827]"
+              >
+                <RotateCcw className="h-3 w-3" />
+                <span>Reset Defaults</span>
+              </button>
+              <button
+                type="button"
+                disabled={(form.teamMembers || []).length >= 8}
+                onClick={() =>
+                  setForm((prev) => ({
+                    ...prev,
+                    teamMembers: [
+                      ...(prev.teamMembers || []),
+                      {
+                        id: `team_${Date.now()}`,
+                        name: 'Advisor Name',
+                        role: 'Business Setup Specialist',
+                        bio: 'Advises founders on UAE licensing, residency visas, and corporate banking.',
+                        photoUrl: '/assets/portraits/team-1.jpg',
+                      },
+                    ],
+                  }))
+                }
+                className="inline-flex min-h-[34px] items-center gap-1 rounded-lg bg-[#00b294] px-3 text-[11px] font-bold text-white hover:bg-[#00967C] disabled:opacity-50"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>Add Team Member</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
+            {(form.teamMembers || []).map((member, idx) => (
+              <div
+                key={member.id || idx}
+                className="space-y-2.5 rounded-xl border border-slate-200 bg-white p-3.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5">
+                    <img
+                      src={resolveTeamPortrait(member.photoUrl, member.id, idx, member.name)}
+                      alt={member.name}
+                      onError={(e) => {
+                        const avatar = buildMonogramAvatar(member.name, '#00b294');
+                        if (e.currentTarget.src !== avatar) e.currentTarget.src = avatar;
+                      }}
+                      className="h-12 w-12 shrink-0 rounded-xl border border-slate-200 object-cover object-top"
+                    />
+                    <label className="inline-flex min-h-[32px] cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-[#FAFAFB] px-2.5 text-[11px] font-semibold text-[#111827] hover:border-[#00b294]">
+                      <ImagePlus className="h-3.5 w-3.5 text-[#00b294]" />
+                      <span>Photo</span>
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        onChange={(e) => handleTeamPhotoUpload(idx, e)}
+                        className="sr-only"
+                      />
+                    </label>
+                  </div>
+                  <button
+                    type="button"
+                    aria-label={`Remove team member ${member.name}`}
+                    onClick={() =>
+                      setForm((prev) => ({
+                        ...prev,
+                        teamMembers: (prev.teamMembers || []).filter((_, i) => i !== idx),
+                      }))
+                    }
+                    className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-400 hover:border-[#ff0031] hover:text-[#ff0031]"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+
+                <input
+                  type="text"
+                  required
+                  minLength={1}
+                  maxLength={100}
+                  value={member.name}
+                  onChange={(e) => {
+                    const next = [...(form.teamMembers || [])];
+                    next[idx] = { ...next[idx], name: e.target.value };
+                    setForm({ ...form, teamMembers: next });
+                  }}
+                  placeholder="Full Name"
+                  className="min-h-[36px] w-full rounded-lg border border-slate-300 px-2.5 text-xs font-semibold"
+                />
+                <input
+                  type="text"
+                  required
+                  minLength={1}
+                  maxLength={120}
+                  value={member.role}
+                  onChange={(e) => {
+                    const next = [...(form.teamMembers || [])];
+                    next[idx] = { ...next[idx], role: e.target.value };
+                    setForm({ ...form, teamMembers: next });
+                  }}
+                  placeholder="Title / Role"
+                  className="min-h-[36px] w-full rounded-lg border border-slate-300 px-2.5 text-xs"
+                />
+                <textarea
+                  rows={2}
+                  maxLength={400}
+                  value={member.bio}
+                  onChange={(e) => {
+                    const next = [...(form.teamMembers || [])];
+                    next[idx] = { ...next[idx], bio: e.target.value };
+                    setForm({ ...form, teamMembers: next });
+                  }}
+                  placeholder="Short advisor bio..."
+                  className="w-full rounded-lg border border-slate-300 p-2 text-xs leading-relaxed"
+                />
+              </div>
+            ))}
+          </div>
+
+          <div className="flex items-center justify-end gap-3 border-t border-slate-200 pt-3">
+            {landingSavedToast && (
+              <span className="inline-flex items-center gap-1 text-xs font-bold text-[#008A72]">
+                <Check className="h-4 w-4" />
+                <span>Saved &amp; Live</span>
+              </span>
+            )}
+            <button
+              type="submit"
+              disabled={savingLanding}
+              className="inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-[#ff0031] px-5 text-xs font-bold text-white hover:bg-[#D90029] disabled:opacity-60"
+            >
+              {savingLanding && <Loader2 className="h-4 w-4 animate-spin" />}
+              <span>{savingLanding ? 'Publishing...' : 'Publish All Site Settings'}</span>
+            </button>
           </div>
         </div>
       </form>

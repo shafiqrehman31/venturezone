@@ -2,10 +2,12 @@ import type {
   BlogPost,
   CmsLandingConfig,
   CostBreakdown,
+  FounderReviewItem,
   InventoryItem,
   JurisdictionType,
   NavMenuItem,
   OrderWorkflowStatus,
+  TeamMemberItem,
 } from '../types/domain';
 
 export const ORDER_STEPS: { step: number; status: OrderWorkflowStatus; label: string; summary: string }[] = [
@@ -53,14 +55,101 @@ export function detectDefaultCountryCode(): string {
   return '+971';
 }
 
+export const DEFAULT_FOUNDER_REVIEWS: FounderReviewItem[] = [
+  {
+    id: 'rev_1',
+    name: 'Daniel Mercer',
+    companyRole: 'Founder, CloudScale Systems',
+    rating: 5,
+    quote:
+      'Every single dirham on the quote matched our invoice—government fee split clearly from service fee. Our Free Zone e-license arrived in under 48 hours and Wio opened within the week.',
+    photoUrl: '/assets/portraits/review-1.jpg',
+    dateLabel: '1-Visa Free Zone + Wio Bank',
+  },
+  {
+    id: 'rev_2',
+    name: 'Ayesha Tariq',
+    companyRole: 'Director, Velvet Silk Commerce',
+    rating: 5,
+    quote:
+      'Other agencies kept adding surprise typing fees mid-process. Venture Zone gave us an exact AED breakdown upfront and handled my Emirates ID medical in a single morning.',
+    photoUrl: '/assets/portraits/review-2.jpg',
+    dateLabel: 'Dubai Mainland Instant LLC',
+  },
+  {
+    id: 'rev_3',
+    name: 'Rohan Deshmukh',
+    companyRole: 'Managing Partner, Vertex Advisory',
+    rating: 5,
+    quote:
+      'Incorporated remotely from Mumbai without stepping on a plane. Their PRO team pre-vetted our KYC pack so Mashreq NeoBiz approved our corporate account on the first submission.',
+    photoUrl: '/assets/portraits/review-3.jpg',
+    dateLabel: '0-Visa Remote Setup',
+  },
+  {
+    id: 'rev_4',
+    name: 'Elena Voronova',
+    companyRole: 'CEO, Nordic Pixel Studio',
+    rating: 5,
+    quote:
+      'Fast, straightforward, and zero upsell pressure. Being able to track our trade name and e-license milestones live online made relocating our creative studio stress-free.',
+    photoUrl: '/assets/portraits/review-4.jpg',
+    dateLabel: '1-Visa Free Zone Setup',
+  },
+  {
+    id: 'rev_5',
+    name: 'Faisal Al-Harbi',
+    companyRole: 'Founder, GulfTrade Logistics',
+    rating: 5,
+    quote:
+      'We needed a Dubai Mainland DET license with full local trading rights and clear Year 2 renewal expectations. The legal team explained every step clearly over WhatsApp and delivered on schedule.',
+    photoUrl: '/assets/portraits/review-5.jpg',
+    dateLabel: 'Dubai Mainland LLC',
+  },
+];
+
+export const DEFAULT_TEAM_MEMBERS: TeamMemberItem[] = [
+  {
+    id: 'team_1',
+    name: 'Tariq Al Mansoori',
+    role: 'Managing Director & Setup Strategist',
+    bio: '8+ years advising international founders on Dubai Free Zone & Mainland structuring, corporate tax readiness, and authority compliance.',
+    photoUrl: '/assets/portraits/team-1.jpg',
+  },
+  {
+    id: 'team_2',
+    name: 'Nadia Farooq',
+    role: 'Head of Legal & Authority Filings',
+    bio: 'Oversees DET Mainland and Free Zone MOA drafting, trade name clearances, and immigration Establishment Card filings.',
+    photoUrl: '/assets/portraits/team-2.jpg',
+  },
+  {
+    id: 'team_3',
+    name: 'Omar Siddiqui',
+    role: 'Lead Corporate Banking & PRO Advisor',
+    bio: 'Coordinates pre-vetted KYC packs for Wio Business, Mashreq NeoBiz, and RAKBANK alongside VIP Emirates ID medical appointments.',
+    photoUrl: '/assets/portraits/team-3.jpg',
+  },
+];
+
 export const DEFAULT_CMS_LANDING: Omit<CmsLandingConfig, 'updatedAt'> = {
   heroHeadline: 'Dubai Company Formation in 48 Hours',
   heroSubheadline:
     'Government-registered UAE Free Zone & Dubai Mainland company setup with itemized Authority Fees vs. Venture Zone Service Fees and dedicated corporate banking coordination.',
   whatsappNumber: '971504829100',
-  phoneDisplay: 'WhatsApp Desk',
+  phoneDisplay: '+971 50 482 9100',
   googleRatingScore: '4.9/5',
   googleReviewCount: '300+ Founders',
+  googleProfileUrl: '',
+  showGoogleReviews: true,
+  founderReviews: DEFAULT_FOUNDER_REVIEWS,
+  showCompanyCredentials: true,
+  companyYearsInBusiness: '8+ Years in Dubai',
+  companyOfficeAddress: 'Boulevard Plaza Tower 1, Level 14, Downtown Dubai, UAE',
+  companyTradeLicense: 'DET License #1084921 (Sample)',
+  companyStory:
+    'Founded in Dubai to eliminate opaque agency markups, Venture Zone pairs direct UAE authority filing with transparent government-vs-service fee splits and dedicated PRO advisors.',
+  teamMembers: DEFAULT_TEAM_MEMBERS,
   zeroVisaPriceAed: 5999,
   oneVisaPriceAed: 10500,
   mainlandPriceAed: 10999,

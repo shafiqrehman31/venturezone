@@ -8,9 +8,14 @@ import {
 } from 'firebase/firestore';
 import {
   ArrowRight,
+  Award,
   BookOpen,
+  Building2,
   Check,
   ChevronDown,
+  ExternalLink,
+  FileCheck2,
+  MapPin,
   Search,
   Star,
   X,
@@ -20,14 +25,21 @@ import bankingSuiteImg from '../assets/images/dubai_banking_suite_1794581931541.
 import {
   DEFAULT_BLOG_POSTS,
   DEFAULT_CMS_LANDING,
+  DEFAULT_FOUNDER_REVIEWS,
   DEFAULT_INVENTORY_SEED,
   DEFAULT_NAV_MENU_ITEMS,
+  DEFAULT_TEAM_MEMBERS,
   FAQ_ITEMS,
   OPTIONAL_ADDONS,
   ORDER_STEPS,
   PRICING_FEE_SPLIT_TABLE,
 } from '../data/defaults';
 import { db } from '../lib/firebase';
+import {
+  buildMonogramAvatar,
+  resolveReviewPortrait,
+  resolveTeamPortrait,
+} from '../lib/portraitAssets';
 import type {
   BlogPost,
   CmsLandingConfig,
@@ -114,13 +126,30 @@ export function LandingPage() {
             data.promoNotice.startsWith('Special Offer · AED 1,000 Off') ||
             data.promoNotice.startsWith('Lowest Price Guarantee');
 
+          const isLegacyPhone = !data.phoneDisplay || data.phoneDisplay === 'WhatsApp Desk';
           setCms({
             heroHeadline: data.heroHeadline || DEFAULT_CMS_LANDING.heroHeadline,
             heroSubheadline: data.heroSubheadline || DEFAULT_CMS_LANDING.heroSubheadline,
             whatsappNumber: data.whatsappNumber || DEFAULT_CMS_LANDING.whatsappNumber,
-            phoneDisplay: DEFAULT_CMS_LANDING.phoneDisplay,
+            phoneDisplay: isLegacyPhone ? DEFAULT_CMS_LANDING.phoneDisplay : data.phoneDisplay,
             googleRatingScore: data.googleRatingScore || DEFAULT_CMS_LANDING.googleRatingScore,
             googleReviewCount: data.googleReviewCount || DEFAULT_CMS_LANDING.googleReviewCount,
+            googleProfileUrl: data.googleProfileUrl || '',
+            showGoogleReviews: data.showGoogleReviews ?? true,
+            founderReviews: Array.isArray(data.founderReviews)
+              ? data.founderReviews
+              : DEFAULT_FOUNDER_REVIEWS,
+            showCompanyCredentials: data.showCompanyCredentials ?? true,
+            companyYearsInBusiness:
+              data.companyYearsInBusiness ?? DEFAULT_CMS_LANDING.companyYearsInBusiness,
+            companyOfficeAddress:
+              data.companyOfficeAddress ?? DEFAULT_CMS_LANDING.companyOfficeAddress,
+            companyTradeLicense:
+              data.companyTradeLicense ?? DEFAULT_CMS_LANDING.companyTradeLicense,
+            companyStory: data.companyStory ?? DEFAULT_CMS_LANDING.companyStory,
+            teamMembers: Array.isArray(data.teamMembers)
+              ? data.teamMembers
+              : DEFAULT_TEAM_MEMBERS,
             zeroVisaPriceAed: legacyZero
               ? DEFAULT_CMS_LANDING.zeroVisaPriceAed
               : data.zeroVisaPriceAed || DEFAULT_CMS_LANDING.zeroVisaPriceAed,
@@ -393,6 +422,8 @@ export function LandingPage() {
         onNavigate={navigatePage}
         logoDataUrl={cms.logoDataUrl}
         siteName={cms.siteName}
+        phoneDisplay={cms.phoneDisplay}
+        whatsappNumber={cms.whatsappNumber}
       />
 
       {activeLegalSlug && (
@@ -516,25 +547,58 @@ export function LandingPage() {
                       ))}
                     </ul>
 
-                    {/* Google Rating Trust Indicator */}
-                    <div className="mt-7 flex flex-wrap items-center justify-between gap-4 border-t border-slate-200/80 pt-5">
-                      <div className="flex items-center gap-3">
-                        <div className="flex items-center gap-1 text-[#ff0031]" aria-label="5 stars">
-                          {[0, 1, 2, 3, 4].map((i) => (
-                            <Star key={i} className="h-4 w-4 fill-current" />
-                          ))}
+                    {/* Linked Google / Client Rating Trust Indicator */}
+                    {cms.showGoogleReviews !== false && (
+                      <div className="mt-7 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200/80 pt-5">
+                        <div className="flex flex-wrap items-center gap-3">
+                          <div className="flex items-center gap-1 text-[#ff0031]" aria-label="5 stars">
+                            {[0, 1, 2, 3, 4].map((i) => (
+                              <Star key={i} className="h-4 w-4 fill-current" />
+                            ))}
+                          </div>
+                          {cms.googleProfileUrl?.trim() ? (
+                            <a
+                              href={cms.googleProfileUrl.trim()}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1.5 text-sm text-slate-700 underline-offset-4 hover:text-[#ff0031] hover:underline"
+                            >
+                              <span className="font-mono font-bold tabular-nums text-[#111827]">
+                                {cms.googleRatingScore}
+                              </span>{' '}
+                              <span>
+                                Google Rating ·{' '}
+                                <span className="font-semibold text-[#111827]">
+                                  {cms.googleReviewCount}
+                                </span>
+                              </span>
+                              <ExternalLink className="h-3.5 w-3.5 text-[#008A72]" />
+                            </a>
+                          ) : (
+                            <a
+                              href="#reviews"
+                              className="inline-flex items-center gap-1.5 text-sm text-slate-700 underline-offset-4 hover:text-[#ff0031] hover:underline"
+                            >
+                              <span className="font-mono font-bold tabular-nums text-[#111827]">
+                                {cms.googleRatingScore}
+                              </span>{' '}
+                              <span>
+                                Client Rating ·{' '}
+                                <span className="font-semibold text-[#111827]">
+                                  {cms.googleReviewCount}
+                                </span>
+                              </span>
+                            </a>
+                          )}
                         </div>
-                        <div className="text-sm text-slate-700">
-                          <span className="font-mono font-bold tabular-nums text-[#111827]">
-                            {cms.googleRatingScore}
-                          </span>{' '}
-                          Google Rating ·{' '}
-                          <span className="font-semibold text-[#111827]">
-                            {cms.googleReviewCount}
-                          </span>
-                        </div>
+                        <a
+                          href="#reviews"
+                          className="text-xs font-bold text-[#008A72] hover:text-[#111827]"
+                        >
+                          Read Founder Reviews →
+                        </a>
                       </div>
-                    </div>
+                    )}
                   </div>
                 </div>
 
@@ -988,6 +1052,256 @@ export function LandingPage() {
               </div>
             </div>
           </section>
+
+          {/* Section 4B: Verified Founder Testimonials & Linked Google Profile */}
+          {cms.showGoogleReviews !== false && (
+            <section
+              id="reviews"
+              className="mx-auto max-w-6xl px-4 py-14 sm:px-6 lg:px-8 lg:py-16"
+            >
+              <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
+                <div className="max-w-2xl">
+                  <span className="text-xs font-bold uppercase tracking-wider text-[#ff0031]">
+                    Founder Reviews
+                  </span>
+                  <h2
+                    className="mt-1 font-display text-3xl font-extrabold tracking-tight text-[#111827]"
+                    style={{ textWrap: 'balance' }}
+                  >
+                    Trusted by Global Founders Launching in Dubai
+                  </h2>
+                  <p className="mt-2 text-base text-slate-600">
+                    Real feedback from e-commerce, SaaS, consultancy, and trading founders who
+                    incorporated with transparent AED fee splits.
+                  </p>
+                </div>
+
+                {cms.googleProfileUrl?.trim() && (
+                  <a
+                    href={cms.googleProfileUrl.trim()}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex min-h-[44px] shrink-0 items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 text-xs font-bold text-[#111827] shadow-sm transition-colors hover:border-[#00b294] hover:text-[#008A72]"
+                  >
+                    <span>Verify on Google Business Profile</span>
+                    <ExternalLink className="h-3.5 w-3.5" />
+                  </a>
+                )}
+              </div>
+
+              <div className="mt-8 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
+                {/* Summary Rating Card */}
+                <div className="spatial-glass flex flex-col justify-between rounded-2xl border border-[#00b294]/30 bg-gradient-to-br from-white to-[#00b294]/[0.05] p-6">
+                  <div>
+                    <div className="flex items-center gap-1 text-[#ff0031]">
+                      {[0, 1, 2, 3, 4].map((i) => (
+                        <Star key={i} className="h-5 w-5 fill-current" />
+                      ))}
+                    </div>
+                    <div className="mt-4 font-mono text-4xl font-extrabold tabular-nums text-[#111827]">
+                      {cms.googleRatingScore}
+                    </div>
+                    <div className="mt-1 text-sm font-bold text-[#008A72]">
+                      {cms.googleReviewCount}
+                    </div>
+                    <p className="mt-3 text-sm leading-relaxed text-slate-600">
+                      Every quote clearly separates official UAE authority charges from Venture Zone
+                      professional fees—backed by dedicated PRO advisors from trade name to banking.
+                    </p>
+                  </div>
+
+                  {cms.googleProfileUrl?.trim() ? (
+                    <a
+                      href={cms.googleProfileUrl.trim()}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="mt-6 inline-flex min-h-[42px] items-center justify-center gap-2 rounded-xl bg-[#111827] px-4 text-xs font-bold text-white transition-colors hover:bg-[#ff0031]"
+                    >
+                      <span>Open Google Reviews Profile</span>
+                      <ExternalLink className="h-3.5 w-3.5" />
+                    </a>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => selectPackageAndScroll('Free Zone', 1)}
+                      className="mt-6 inline-flex min-h-[42px] items-center justify-center gap-2 rounded-xl bg-[#111827] px-4 text-xs font-bold text-white transition-colors hover:bg-[#ff0031]"
+                    >
+                      <span>Calculate Your Setup Quote</span>
+                      <ArrowRight className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+
+                {/* Named Founder Review Cards */}
+                {(cms.founderReviews && cms.founderReviews.length > 0
+                  ? cms.founderReviews
+                  : DEFAULT_FOUNDER_REVIEWS
+                ).map((review, idx) => (
+                  <article
+                    key={review.id || idx}
+                    className="spatial-glass-soft flex flex-col justify-between rounded-2xl p-6"
+                  >
+                    <div>
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-0.5 text-[#ff0031]">
+                          {Array.from({ length: Math.max(1, Math.min(5, review.rating || 5)) }).map(
+                            (_, sIdx) => (
+                              <Star key={sIdx} className="h-4 w-4 fill-current" />
+                            )
+                          )}
+                        </div>
+                        {review.dateLabel && (
+                          <span className="text-[11px] font-semibold text-[#008A72]">
+                            {review.dateLabel}
+                          </span>
+                        )}
+                      </div>
+
+                      <p className="mt-4 text-sm leading-relaxed text-slate-700">
+                        &ldquo;{review.quote}&rdquo;
+                      </p>
+                    </div>
+
+                    <div className="mt-5 flex items-center gap-3 border-t border-slate-200/80 pt-4">
+                      <img
+                        src={resolveReviewPortrait(review.photoUrl, review.id, idx, review.name)}
+                        alt={review.name}
+                        onError={(e) => {
+                          const avatar = buildMonogramAvatar(review.name, '#ff0031');
+                          if (e.currentTarget.src !== avatar) {
+                            e.currentTarget.src = avatar;
+                          }
+                        }}
+                        className="h-12 w-12 shrink-0 rounded-full border border-slate-200 object-cover object-top"
+                      />
+                      <div className="min-w-0">
+                        <div className="truncate font-display text-sm font-bold text-[#111827]">
+                          {review.name}
+                        </div>
+                        <div className="truncate text-xs text-slate-500">{review.companyRole}</div>
+                      </div>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {/* Section 4C: Who's Behind the Company (Years, Dubai Office, Optional Trade License & Team) */}
+          {cms.showCompanyCredentials !== false && (
+            <section
+              id="about-team"
+              className="border-y border-slate-200/80 bg-white/75 py-14 backdrop-blur-md lg:py-16"
+            >
+              <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
+                <div className="grid grid-cols-1 gap-8 lg:grid-cols-12 lg:items-start">
+                  <div className="lg:col-span-5">
+                    <span className="text-xs font-bold uppercase tracking-wider text-[#008A72]">
+                      Who&apos;s Behind Venture Zone UAE
+                    </span>
+                    <h2
+                      className="mt-1 font-display text-3xl font-extrabold tracking-tight text-[#111827]"
+                      style={{ textWrap: 'balance' }}
+                    >
+                      Dubai Formation Specialists You Can Verify
+                    </h2>
+                    <p className="mt-3 text-sm leading-relaxed text-slate-600 sm:text-base">
+                      {cms.companyStory || DEFAULT_CMS_LANDING.companyStory}
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:col-span-7">
+                    <div className="spatial-glass-soft rounded-2xl p-5">
+                      <div className="flex items-center gap-2.5 text-xs font-bold uppercase tracking-wider text-[#ff0031]">
+                        <Award className="h-4 w-4" />
+                        <span>Experience</span>
+                      </div>
+                      <div className="mt-2 font-display text-lg font-extrabold text-[#111827]">
+                        {cms.companyYearsInBusiness || DEFAULT_CMS_LANDING.companyYearsInBusiness}
+                      </div>
+                      <p className="mt-1 text-xs text-slate-600">
+                        Dedicated UAE Free Zone &amp; DET Mainland licensing, visa PRO, and banking
+                        desk.
+                      </p>
+                    </div>
+
+                    <div className="spatial-glass-soft rounded-2xl p-5">
+                      <div className="flex items-center gap-2.5 text-xs font-bold uppercase tracking-wider text-[#008A72]">
+                        <MapPin className="h-4 w-4" />
+                        <span>Dubai Office</span>
+                      </div>
+                      <div className="mt-2 font-display text-sm font-bold leading-snug text-[#111827]">
+                        {cms.companyOfficeAddress || DEFAULT_CMS_LANDING.companyOfficeAddress}
+                      </div>
+                      <p className="mt-1 text-xs text-slate-600">
+                        In-person consultations &amp; document handovers by appointment.
+                      </p>
+                    </div>
+
+                    {cms.companyTradeLicense?.trim() && (
+                      <div className="spatial-glass-soft rounded-2xl p-5 sm:col-span-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#111827]">
+                            <FileCheck2 className="h-4 w-4 text-[#008A72]" />
+                            <span>Registered Trade License</span>
+                          </div>
+                          <span className="font-mono text-xs font-bold text-[#111827]">
+                            {cms.companyTradeLicense.trim()}
+                          </span>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Leadership & Advisor Team Cards */}
+                {(cms.teamMembers && cms.teamMembers.length > 0
+                  ? cms.teamMembers
+                  : DEFAULT_TEAM_MEMBERS
+                ).length > 0 && (
+                  <div className="mt-10 grid grid-cols-1 gap-6 md:grid-cols-3">
+                    {(cms.teamMembers && cms.teamMembers.length > 0
+                      ? cms.teamMembers
+                      : DEFAULT_TEAM_MEMBERS
+                    ).map((member, idx) => (
+                      <article
+                        key={member.id || idx}
+                        className="spatial-glass overflow-hidden rounded-2xl p-5"
+                      >
+                        <div className="h-56 overflow-hidden rounded-xl bg-slate-100">
+                          <img
+                            src={resolveTeamPortrait(member.photoUrl, member.id, idx, member.name)}
+                            alt={`${member.name} — ${member.role}`}
+                            onError={(e) => {
+                              const avatar = buildMonogramAvatar(member.name, '#00b294');
+                              if (e.currentTarget.src !== avatar) {
+                                e.currentTarget.src = avatar;
+                              }
+                            }}
+                            className="h-full w-full object-cover object-top"
+                          />
+                        </div>
+                        <div className="mt-4">
+                          <h3 className="font-display text-lg font-bold text-[#111827]">
+                            {member.name}
+                          </h3>
+                          <div className="mt-0.5 flex items-center gap-1.5 text-xs font-bold text-[#008A72]">
+                            <Building2 className="h-3.5 w-3.5 shrink-0" />
+                            <span>{member.role}</span>
+                          </div>
+                          {member.bio && (
+                            <p className="mt-2.5 text-sm leading-relaxed text-slate-600">
+                              {member.bio}
+                            </p>
+                          )}
+                        </div>
+                      </article>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </section>
+          )}
 
           {/* Section 5: FAQ Accordion & Founder Guides */}
           <section className="mx-auto max-w-6xl px-4 py-14 sm:px-6 lg:px-8 lg:py-16">

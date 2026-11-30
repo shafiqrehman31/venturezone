@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Mail, Menu, X } from 'lucide-react';
+import { Mail, Menu, MessageCircle, Phone, X } from 'lucide-react';
 import type { NavMenuItem } from '../types/domain';
 
 interface SiteHeaderProps {
@@ -8,6 +8,8 @@ interface SiteHeaderProps {
   onNavigate: (slug: string) => void;
   logoDataUrl?: string;
   siteName?: string;
+  phoneDisplay?: string;
+  whatsappNumber?: string;
 }
 
 export function SiteHeader({
@@ -16,6 +18,8 @@ export function SiteHeader({
   onNavigate,
   logoDataUrl,
   siteName,
+  phoneDisplay,
+  whatsappNumber,
 }: SiteHeaderProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const rawSite = siteName?.trim();
@@ -24,6 +28,14 @@ export function SiteHeader({
     .filter((item) => item.visible)
     .sort((a, b) => a.order - b.order);
 
+  const cleanPhoneLabel =
+    phoneDisplay && phoneDisplay !== 'WhatsApp Desk' ? phoneDisplay.trim() : '+971 50 482 9100';
+  const telHref = `tel:${cleanPhoneLabel.replace(/[^+\d]/g, '') || '+971504829100'}`;
+  const cleanWaDigits = (whatsappNumber || '971504829100').replace(/\D/g, '') || '971504829100';
+  const waHref = `https://wa.me/${cleanWaDigits}?text=${encodeURIComponent(
+    'Hello Venture Zone UAE, I would like information on Dubai company formation.'
+  )}`;
+
   function handleNavClick(slug: string) {
     onNavigate(slug);
     setMobileMenuOpen(false);
@@ -31,6 +43,34 @@ export function SiteHeader({
 
   return (
     <header className="sticky top-0 z-40 border-b border-slate-200/80 bg-white/95 backdrop-blur-xl shadow-[0_4px_24px_-10px_rgba(17,24,39,0.08)]">
+      {/* Top Sticky Contact Utility Bar (Right-Aligned Above Contact Us) */}
+      <div className="border-b border-slate-800/80 bg-[#111827] text-white">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-4 py-1.5 sm:px-6 lg:px-8">
+          <span className="hidden text-[11px] font-medium text-slate-300 md:inline">
+            Dubai Formation Desk · Mon–Sat 9 AM – 8 PM GST
+          </span>
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-2 sm:gap-2.5">
+            <a
+              href={telHref}
+              aria-label={`Call ${cleanPhoneLabel}`}
+              className="group inline-flex min-h-[32px] items-center gap-1.5 rounded-lg bg-white/10 px-3 py-1 text-[11px] font-bold text-white transition-colors hover:bg-[#ff0031] sm:text-xs"
+            >
+              <Phone className="h-3.5 w-3.5 shrink-0 text-[#ff0031] group-hover:text-white" />
+              <span>Speak to an Advisor</span>
+            </a>
+            <a
+              href={waHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex min-h-[32px] items-center gap-1.5 rounded-lg bg-[#00b294] px-3 py-1 text-[11px] font-bold text-white transition-colors hover:bg-[#00967C] sm:text-xs"
+            >
+              <MessageCircle className="h-3.5 w-3.5 shrink-0" />
+              <span>WhatsApp Instant Desk</span>
+            </a>
+          </div>
+        </div>
+      </div>
+
       <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-8 px-4 sm:px-6 lg:px-8">
         {/* Zone 1: Brand / Uploaded Logo */}
         <button

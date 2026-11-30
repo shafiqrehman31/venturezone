@@ -7,6 +7,7 @@
 4. **Initial State Integrity**: Client-created `/orders/{orderId}` and `/orderStatus/{trackingCode}` documents MUST enforce `status == 'New Lead'`, `currentStep == 1`, `pipedriveSyncStatus == 'pending'`, and server-verified timestamps (`createdAt == request.time`, `updatedAt == request.time`).
 5. **Published Content Enforcement**: Public `list` and `get` on `/blogPosts` are restricted by `resource.data.status == 'published' || isAdmin()`. Draft posts cannot be scraped by non-admins.
 6. **Immutability & Anti-Shadow-Fields**: Every write path validates exact key allowlists (`hasAll` + `hasOnly`), type safety, string length bounds, numeric ranges, and immutable fields (`createdAt`, `trackingCode`).
+7. **CMS Array Guarding**: `cmsLanding` lists (`founderReviews`, `teamMembers`) are admin-write-only and capped at max 8 elements, with every element validated for exact map keys and string/photo bounds.
 
 ## 2. The "Dirty Dozen" Adversarial Payloads
 1. **Unauthenticated PII Read**: Anonymous `get` / `list` on `/orders` -> `PERMISSION_DENIED`.
