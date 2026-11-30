@@ -224,14 +224,7 @@ service cloud.firestore {
         && (!('founderReviews' in data) || (
           data.founderReviews is list
           && data.founderReviews.size() <= 8
-          && (data.founderReviews.size() < 1 || isValidReviewItem(data.founderReviews[0]))
-          && (data.founderReviews.size() < 2 || isValidReviewItem(data.founderReviews[1]))
-          && (data.founderReviews.size() < 3 || isValidReviewItem(data.founderReviews[2]))
-          && (data.founderReviews.size() < 4 || isValidReviewItem(data.founderReviews[3]))
-          && (data.founderReviews.size() < 5 || isValidReviewItem(data.founderReviews[4]))
-          && (data.founderReviews.size() < 6 || isValidReviewItem(data.founderReviews[5]))
-          && (data.founderReviews.size() < 7 || isValidReviewItem(data.founderReviews[6]))
-          && (data.founderReviews.size() < 8 || isValidReviewItem(data.founderReviews[7]))
+          && (data.founderReviews.size() == 0 || isValidReviewItem(data.founderReviews[0]))
         ))
         && (!('showCompanyCredentials' in data) || data.showCompanyCredentials is bool)
         && (!('companyYearsInBusiness' in data) || (data.companyYearsInBusiness is string && data.companyYearsInBusiness.size() <= 80))
@@ -241,14 +234,7 @@ service cloud.firestore {
         && (!('teamMembers' in data) || (
           data.teamMembers is list
           && data.teamMembers.size() <= 8
-          && (data.teamMembers.size() < 1 || isValidTeamMemberItem(data.teamMembers[0]))
-          && (data.teamMembers.size() < 2 || isValidTeamMemberItem(data.teamMembers[1]))
-          && (data.teamMembers.size() < 3 || isValidTeamMemberItem(data.teamMembers[2]))
-          && (data.teamMembers.size() < 4 || isValidTeamMemberItem(data.teamMembers[3]))
-          && (data.teamMembers.size() < 5 || isValidTeamMemberItem(data.teamMembers[4]))
-          && (data.teamMembers.size() < 6 || isValidTeamMemberItem(data.teamMembers[5]))
-          && (data.teamMembers.size() < 7 || isValidTeamMemberItem(data.teamMembers[6]))
-          && (data.teamMembers.size() < 8 || isValidTeamMemberItem(data.teamMembers[7]))
+          && (data.teamMembers.size() == 0 || isValidTeamMemberItem(data.teamMembers[0]))
         ))
         && data.zeroVisaPriceAed is number && data.zeroVisaPriceAed >= 1000 && data.zeroVisaPriceAed <= 500000
         && data.oneVisaPriceAed is number && data.oneVisaPriceAed >= 1000 && data.oneVisaPriceAed <= 500000
@@ -412,7 +398,7 @@ service cloud.firestore {
 
     match /inventory/{itemId} {
       allow get: if isValidId(itemId);
-      allow list: if resource.data.maxCapacity >= 1;
+      allow list: if isAdmin() || resource.data.maxCapacity >= 1;
       allow create: if isAdmin()
         && isValidId(itemId)
         && isValidInventory(incoming())
@@ -466,7 +452,7 @@ service cloud.firestore {
 
     match /navMenuItems/{itemId} {
       allow get: if isValidId(itemId);
-      allow list: if resource.data.order >= 0;
+      allow list: if isAdmin() || resource.data.order >= 0;
       allow create: if isAdmin()
         && isValidId(itemId)
         && isValidNavMenuItem(incoming())
