@@ -388,7 +388,7 @@
               "companyRole": { "type": "string", "maxLength": 120 },
               "rating": { "type": "number" },
               "quote": { "type": "string", "maxLength": 500 },
-              "photoUrl": { "type": "string", "maxLength": 50000 },
+              "photoUrl": { "type": "string", "maxLength": 80000 },
               "dateLabel": { "type": "string", "maxLength": 60 }
             }
           }
@@ -422,7 +422,7 @@
               "name": { "type": "string", "maxLength": 100 },
               "role": { "type": "string", "maxLength": 120 },
               "bio": { "type": "string", "maxLength": 400 },
-              "photoUrl": { "type": "string", "maxLength": 50000 }
+              "photoUrl": { "type": "string", "maxLength": 80000 }
             }
           }
         },
@@ -441,15 +441,15 @@
         },
         "logoDataUrl": {
           "type": "string",
-          "maxLength": 150000
+          "maxLength": 250000
         },
         "footerLogoDataUrl": {
           "type": "string",
-          "maxLength": 150000
+          "maxLength": 250000
         },
         "faviconDataUrl": {
           "type": "string",
-          "maxLength": 80000
+          "maxLength": 120000
         },
         "socialLinkedin": {
           "type": "string",
