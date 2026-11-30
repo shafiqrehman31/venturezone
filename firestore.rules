@@ -27,13 +27,19 @@ service cloud.firestore {
     }
 
     function isVerifiedUser() {
-      return isSignedIn() && request.auth.token.email_verified == true;
+      return isSignedIn()
+        && 'email_verified' in request.auth.token
+        && request.auth.token.email_verified == true;
     }
 
     function isBootstrappedAdmin() {
       return isVerifiedUser()
-        && request.auth.token.email != null
-        && request.auth.token.email == 'shafiq.rehman31@gmail.com';
+        && 'email' in request.auth.token
+        && request.auth.token.email is string
+        && (
+          request.auth.token.email == 'shafiq.rehman31@gmail.com'
+          || request.auth.token.email.lower() == 'shafiq.rehman31@gmail.com'
+        );
     }
 
     function isAdmin() {
@@ -168,16 +174,41 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidReviewItem(item) {
+      return item is map
+        && item.keys().hasAll(['id', 'name', 'companyRole', 'rating', 'quote', 'photoUrl'])
+        && item.keys().hasOnly(['id', 'name', 'companyRole', 'rating', 'quote', 'photoUrl', 'dateLabel'])
+        && item.id is string && item.id.size() >= 1 && item.id.size() <= 64
+        && item.name is string && item.name.size() >= 1 && item.name.size() <= 100
+        && item.companyRole is string && item.companyRole.size() >= 1 && item.companyRole.size() <= 120
+        && item.rating is number && item.rating >= 1 && item.rating <= 5
+        && item.quote is string && item.quote.size() >= 1 && item.quote.size() <= 500
+        && item.photoUrl is string && item.photoUrl.size() <= 80000
+        && (!('dateLabel' in item) || (item.dateLabel is string && item.dateLabel.size() <= 60));
+    }
+
+    function isValidTeamMemberItem(item) {
+      return item is map
+        && item.keys().hasAll(['id', 'name', 'role', 'bio', 'photoUrl'])
+        && item.keys().hasOnly(['id', 'name', 'role', 'bio', 'photoUrl'])
+        && item.id is string && item.id.size() >= 1 && item.id.size() <= 64
+        && item.name is string && item.name.size() >= 1 && item.name.size() <= 100
+        && item.role is string && item.role.size() >= 1 && item.role.size() <= 120
+        && item.bio is string && item.bio.size() <= 400
+        && item.photoUrl is string && item.photoUrl.size() <= 80000;
+    }
+
     function isValidCmsLanding(data) {
       return data.keys().hasAll([
-          'heroHeadline', 'heroSubheadline', 'whatsappNumber', 'phoneDisplay',
-          'googleRatingScore', 'googleReviewCount', 'zeroVisaPriceAed',
+          'heroHeadline', 'heroSubheadline', 'whatsappNumber', 'zeroVisaPriceAed',
           'oneVisaPriceAed', 'mainlandPriceAed', 'updatedAt'
         ])
         && data.keys().hasOnly([
           'heroHeadline', 'heroSubheadline', 'whatsappNumber', 'phoneDisplay',
-          'googleRatingScore', 'googleReviewCount', 'zeroVisaPriceAed',
-          'oneVisaPriceAed', 'mainlandPriceAed', 'promoNotice',
+          'googleRatingScore', 'googleReviewCount', 'googleProfileUrl', 'showGoogleReviews',
+          'founderReviews', 'showCompanyCredentials', 'companyYearsInBusiness',
+          'companyOfficeAddress', 'companyTradeLicense', 'companyStory', 'teamMembers',
+          'zeroVisaPriceAed', 'oneVisaPriceAed', 'mainlandPriceAed', 'promoNotice',
           'logoDataUrl', 'footerLogoDataUrl', 'faviconDataUrl', 'siteName',
           'socialLinkedin', 'socialInstagram', 'socialX', 'socialYoutube', 'socialFacebook',
           'updatedAt'
@@ -185,17 +216,48 @@ service cloud.firestore {
         && data.heroHeadline is string && data.heroHeadline.size() >= 5 && data.heroHeadline.size() <= 160
         && data.heroSubheadline is string && data.heroSubheadline.size() >= 5 && data.heroSubheadline.size() <= 320
         && data.whatsappNumber is string && data.whatsappNumber.size() >= 6 && data.whatsappNumber.size() <= 32
-        && data.phoneDisplay is string && data.phoneDisplay.size() >= 6 && data.phoneDisplay.size() <= 32
-        && data.googleRatingScore is string && data.googleRatingScore.size() >= 1 && data.googleRatingScore.size() <= 16
-        && data.googleReviewCount is string && data.googleReviewCount.size() >= 1 && data.googleReviewCount.size() <= 32
+        && (!('phoneDisplay' in data) || (data.phoneDisplay is string && data.phoneDisplay.size() <= 32))
+        && (!('googleRatingScore' in data) || (data.googleRatingScore is string && data.googleRatingScore.size() <= 16))
+        && (!('googleReviewCount' in data) || (data.googleReviewCount is string && data.googleReviewCount.size() <= 32))
+        && (!('googleProfileUrl' in data) || (data.googleProfileUrl is string && data.googleProfileUrl.size() <= 400))
+        && (!('showGoogleReviews' in data) || data.showGoogleReviews is bool)
+        && (!('founderReviews' in data) || (
+          data.founderReviews is list
+          && data.founderReviews.size() <= 8
+          && (data.founderReviews.size() < 1 || isValidReviewItem(data.founderReviews[0]))
+          && (data.founderReviews.size() < 2 || isValidReviewItem(data.founderReviews[1]))
+          && (data.founderReviews.size() < 3 || isValidReviewItem(data.founderReviews[2]))
+          && (data.founderReviews.size() < 4 || isValidReviewItem(data.founderReviews[3]))
+          && (data.founderReviews.size() < 5 || isValidReviewItem(data.founderReviews[4]))
+          && (data.founderReviews.size() < 6 || isValidReviewItem(data.founderReviews[5]))
+          && (data.founderReviews.size() < 7 || isValidReviewItem(data.founderReviews[6]))
+          && (data.founderReviews.size() < 8 || isValidReviewItem(data.founderReviews[7]))
+        ))
+        && (!('showCompanyCredentials' in data) || data.showCompanyCredentials is bool)
+        && (!('companyYearsInBusiness' in data) || (data.companyYearsInBusiness is string && data.companyYearsInBusiness.size() <= 80))
+        && (!('companyOfficeAddress' in data) || (data.companyOfficeAddress is string && data.companyOfficeAddress.size() <= 240))
+        && (!('companyTradeLicense' in data) || (data.companyTradeLicense is string && data.companyTradeLicense.size() <= 100))
+        && (!('companyStory' in data) || (data.companyStory is string && data.companyStory.size() <= 600))
+        && (!('teamMembers' in data) || (
+          data.teamMembers is list
+          && data.teamMembers.size() <= 8
+          && (data.teamMembers.size() < 1 || isValidTeamMemberItem(data.teamMembers[0]))
+          && (data.teamMembers.size() < 2 || isValidTeamMemberItem(data.teamMembers[1]))
+          && (data.teamMembers.size() < 3 || isValidTeamMemberItem(data.teamMembers[2]))
+          && (data.teamMembers.size() < 4 || isValidTeamMemberItem(data.teamMembers[3]))
+          && (data.teamMembers.size() < 5 || isValidTeamMemberItem(data.teamMembers[4]))
+          && (data.teamMembers.size() < 6 || isValidTeamMemberItem(data.teamMembers[5]))
+          && (data.teamMembers.size() < 7 || isValidTeamMemberItem(data.teamMembers[6]))
+          && (data.teamMembers.size() < 8 || isValidTeamMemberItem(data.teamMembers[7]))
+        ))
         && data.zeroVisaPriceAed is number && data.zeroVisaPriceAed >= 1000 && data.zeroVisaPriceAed <= 500000
         && data.oneVisaPriceAed is number && data.oneVisaPriceAed >= 1000 && data.oneVisaPriceAed <= 500000
         && data.mainlandPriceAed is number && data.mainlandPriceAed >= 1000 && data.mainlandPriceAed <= 500000
         && (!('promoNotice' in data) || (data.promoNotice is string && data.promoNotice.size() <= 180))
-        && (!('siteName' in data) || (data.siteName is string && data.siteName.size() >= 2 && data.siteName.size() <= 100))
-        && (!('logoDataUrl' in data) || (data.logoDataUrl is string && data.logoDataUrl.size() <= 150000))
-        && (!('footerLogoDataUrl' in data) || (data.footerLogoDataUrl is string && data.footerLogoDataUrl.size() <= 150000))
-        && (!('faviconDataUrl' in data) || (data.faviconDataUrl is string && data.faviconDataUrl.size() <= 80000))
+        && (!('siteName' in data) || (data.siteName is string && data.siteName.size() <= 100))
+        && (!('logoDataUrl' in data) || (data.logoDataUrl is string && data.logoDataUrl.size() <= 250000))
+        && (!('footerLogoDataUrl' in data) || (data.footerLogoDataUrl is string && data.footerLogoDataUrl.size() <= 250000))
+        && (!('faviconDataUrl' in data) || (data.faviconDataUrl is string && data.faviconDataUrl.size() <= 120000))
         && (!('socialLinkedin' in data) || (data.socialLinkedin is string && data.socialLinkedin.size() <= 300))
         && (!('socialInstagram' in data) || (data.socialInstagram is string && data.socialInstagram.size() <= 300))
         && (!('socialX' in data) || (data.socialX is string && data.socialX.size() <= 300))
@@ -398,15 +460,7 @@ service cloud.firestore {
       allow update: if isAdmin()
         && isValidId(docId)
         && isValidCmsLanding(incoming())
-        && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly([
-          'heroHeadline', 'heroSubheadline', 'whatsappNumber', 'phoneDisplay',
-          'googleRatingScore', 'googleReviewCount', 'zeroVisaPriceAed',
-          'oneVisaPriceAed', 'mainlandPriceAed', 'promoNotice',
-          'logoDataUrl', 'footerLogoDataUrl', 'faviconDataUrl', 'siteName',
-          'socialLinkedin', 'socialInstagram', 'socialX', 'socialYoutube', 'socialFacebook',
-          'updatedAt'
-        ]);
+        && incoming().updatedAt == request.time;
       allow delete: if isAdmin() && isValidId(docId);
     }
 
