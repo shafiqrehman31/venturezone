@@ -61,23 +61,39 @@ function normalizeOptionalUrl(value?: string): string {
   return `https://${trimmed}`;
 }
 
+function truncateUtf8(value: string, maxBytes: number): string {
+  const encoder = new TextEncoder();
+  if (encoder.encode(value).length <= maxBytes) return value;
+  let result = '';
+  let usedBytes = 0;
+  for (const ch of value) {
+    const chBytes = encoder.encode(ch).length;
+    if (usedBytes + chBytes > maxBytes) break;
+    result += ch;
+    usedBytes += chBytes;
+  }
+  return result;
+}
+
 function formatFirestoreWriteError(err: unknown, path: string): string {
   const rawMessage = err instanceof Error ? err.message : String(err);
   const code =
     typeof err === 'object' && err !== null && 'code' in err
       ? String((err as { code?: unknown }).code || '')
       : '';
+  const email = auth.currentUser?.email || 'not signed in';
+  const verified = Boolean(auth.currentUser?.emailVerified);
 
   console.error('Firestore Error:', {
     error: rawMessage,
     code,
     path,
-    email: auth.currentUser?.email,
-    emailVerified: auth.currentUser?.emailVerified,
+    email,
+    emailVerified: verified,
   });
 
   if (code === 'permission-denied' || rawMessage.toLowerCase().includes('permission')) {
-    return 'Permission denied while saving. Confirm you are signed in with your verified admin Google account and try again.';
+    return `Permission denied while saving (signed in as ${email}, verified: ${verified}). Please sign out and sign back in, or confirm Firestore rules are deployed. Details: ${rawMessage}`;
   }
   if (
     code === 'invalid-argument' ||
@@ -326,17 +342,17 @@ export function AdminCmsTab({ cms, navMenuItems, blogPosts }: AdminCmsTabProps) 
     setAssetError('');
     setUploadSuccessNote('');
 
-    const cleanHeadline = (form.heroHeadline || '').trim().slice(0, 160);
-    const cleanSubheadline = (form.heroSubheadline || '').trim().slice(0, 320);
-    const cleanWhatsapp = (form.whatsappNumber || '').trim().slice(0, 32);
-    const cleanPhoneDisplay = (
-      form.phoneDisplay && form.phoneDisplay !== 'WhatsApp Desk'
+    const cleanHeadline = truncateUtf8((form.heroHeadline || '').trim(), 160);
+    const cleanSubheadline = truncateUtf8((form.heroSubheadline || '').trim(), 320);
+    const cleanWhatsapp = truncateUtf8((form.whatsappNumber || '').trim(), 32);
+    const cleanPhoneDisplay = truncateUtf8(
+      (form.phoneDisplay && form.phoneDisplay !== 'WhatsApp Desk'
         ? form.phoneDisplay
         : '+971 50 482 9100'
-    )
-      .trim()
-      .slice(0, 32);
-    const cleanSiteName = (form.siteName || 'venturezoneuae.com').trim().slice(0, 100);
+      ).trim(),
+      32
+    );
+    const cleanSiteName = truncateUtf8((form.siteName || 'venturezoneuae.com').trim(), 100);
 
     if (cleanHeadline.length < 5) {
       setAssetError('Hero H1 Headline must be at least 5 characters.');
@@ -386,26 +402,34 @@ export function AdminCmsTab({ cms, navMenuItems, blogPosts }: AdminCmsTabProps) 
     const sanitizedReviews: FounderReviewItem[] = (form.founderReviews || [])
       .slice(0, 8)
       .map((rev, idx) => {
-        const cleanQuote = (rev.quote || '').trim().slice(0, 500);
+        const cleanQuote = truncateUtf8((rev.quote || '').trim(), 500);
         return {
-          id: (rev.id || `rev_${idx + 1}`).trim().slice(0, 64) || `rev_${idx + 1}`,
-          name: (rev.name || '').trim().slice(0, 100) || `Founder ${idx + 1}`,
-          companyRole: (rev.companyRole || '').trim().slice(0, 120) || 'UAE Business Owner',
+          id: truncateUtf8((rev.id || `rev_${idx + 1}`).trim(), 64) || `rev_${idx + 1}`,
+          name: truncateUtf8((rev.name || '').trim(), 100) || `Founder ${idx + 1}`,
+          companyRole:
+            truncateUtf8((rev.companyRole || '').trim(), 120) || 'UAE Business Owner',
           rating: Math.max(1, Math.min(5, Math.round(Number(rev.rating) || 5))),
           quote: cleanQuote.length >= 3 ? cleanQuote : 'Verified UAE setup client.',
-          photoUrl: (rev.photoUrl || '/assets/portraits/review-1.jpg').trim().slice(0, 50000),
-          dateLabel: (rev.dateLabel || '').trim().slice(0, 60),
+          photoUrl: truncateUtf8(
+            (rev.photoUrl || '/assets/portraits/review-1.jpg').trim(),
+            50000
+          ),
+          dateLabel: truncateUtf8((rev.dateLabel || '').trim(), 60),
         };
       });
 
     const sanitizedTeam: TeamMemberItem[] = (form.teamMembers || [])
       .slice(0, 8)
       .map((member, idx) => ({
-        id: (member.id || `team_${idx + 1}`).trim().slice(0, 64) || `team_${idx + 1}`,
-        name: (member.name || '').trim().slice(0, 100) || `Advisor ${idx + 1}`,
-        role: (member.role || '').trim().slice(0, 120) || 'UAE Business Setup Advisor',
-        bio: (member.bio || '').trim().slice(0, 400),
-        photoUrl: (member.photoUrl || '/assets/portraits/team-1.jpg').trim().slice(0, 50000),
+        id: truncateUtf8((member.id || `team_${idx + 1}`).trim(), 64) || `team_${idx + 1}`,
+        name: truncateUtf8((member.name || '').trim(), 100) || `Advisor ${idx + 1}`,
+        role:
+          truncateUtf8((member.role || '').trim(), 120) || 'UAE Business Setup Advisor',
+        bio: truncateUtf8((member.bio || '').trim(), 400),
+        photoUrl: truncateUtf8(
+          (member.photoUrl || '/assets/portraits/team-1.jpg').trim(),
+          50000
+        ),
       }));
 
     const payload = {
@@ -413,31 +437,31 @@ export function AdminCmsTab({ cms, navMenuItems, blogPosts }: AdminCmsTabProps) 
       heroSubheadline: cleanSubheadline,
       whatsappNumber: cleanWhatsapp,
       phoneDisplay: cleanPhoneDisplay,
-      googleRatingScore: (form.googleRatingScore || '4.9/5').trim().slice(0, 16) || '4.9/5',
+      googleRatingScore: truncateUtf8((form.googleRatingScore || '4.9/5').trim(), 16) || '4.9/5',
       googleReviewCount:
-        (form.googleReviewCount || '300+ Founders').trim().slice(0, 32) || '300+ Founders',
-      googleProfileUrl: normalizeOptionalUrl(form.googleProfileUrl).slice(0, 400),
+        truncateUtf8((form.googleReviewCount || '300+ Founders').trim(), 32) || '300+ Founders',
+      googleProfileUrl: truncateUtf8(normalizeOptionalUrl(form.googleProfileUrl), 400),
       showGoogleReviews: form.showGoogleReviews ?? true,
       founderReviews: sanitizedReviews,
       showCompanyCredentials: form.showCompanyCredentials ?? true,
-      companyYearsInBusiness: (form.companyYearsInBusiness || '').trim().slice(0, 80),
-      companyOfficeAddress: (form.companyOfficeAddress || '').trim().slice(0, 240),
-      companyTradeLicense: (form.companyTradeLicense || '').trim().slice(0, 100),
-      companyStory: (form.companyStory || '').trim().slice(0, 600),
+      companyYearsInBusiness: truncateUtf8((form.companyYearsInBusiness || '').trim(), 80),
+      companyOfficeAddress: truncateUtf8((form.companyOfficeAddress || '').trim(), 240),
+      companyTradeLicense: truncateUtf8((form.companyTradeLicense || '').trim(), 100),
+      companyStory: truncateUtf8((form.companyStory || '').trim(), 600),
       teamMembers: sanitizedTeam,
       zeroVisaPriceAed: zeroVisaPrice,
       oneVisaPriceAed: oneVisaPrice,
       mainlandPriceAed: mainlandPrice,
-      promoNotice: (form.promoNotice || '').trim().slice(0, 180),
+      promoNotice: truncateUtf8((form.promoNotice || '').trim(), 180),
       siteName: cleanSiteName,
-      logoDataUrl: (form.logoDataUrl || '').slice(0, 150000),
-      footerLogoDataUrl: (form.footerLogoDataUrl || '').slice(0, 150000),
-      faviconDataUrl: (form.faviconDataUrl || '').slice(0, 80000),
-      socialLinkedin: normalizeOptionalUrl(form.socialLinkedin).slice(0, 300),
-      socialInstagram: normalizeOptionalUrl(form.socialInstagram).slice(0, 300),
-      socialX: normalizeOptionalUrl(form.socialX).slice(0, 300),
-      socialYoutube: normalizeOptionalUrl(form.socialYoutube).slice(0, 300),
-      socialFacebook: normalizeOptionalUrl(form.socialFacebook).slice(0, 300),
+      logoDataUrl: truncateUtf8(form.logoDataUrl || '', 150000),
+      footerLogoDataUrl: truncateUtf8(form.footerLogoDataUrl || '', 150000),
+      faviconDataUrl: truncateUtf8(form.faviconDataUrl || '', 80000),
+      socialLinkedin: truncateUtf8(normalizeOptionalUrl(form.socialLinkedin), 300),
+      socialInstagram: truncateUtf8(normalizeOptionalUrl(form.socialInstagram), 300),
+      socialX: truncateUtf8(normalizeOptionalUrl(form.socialX), 300),
+      socialYoutube: truncateUtf8(normalizeOptionalUrl(form.socialYoutube), 300),
+      socialFacebook: truncateUtf8(normalizeOptionalUrl(form.socialFacebook), 300),
     };
 
     const estimatedBytes = new Blob([JSON.stringify(payload)]).size;
@@ -450,6 +474,9 @@ export function AdminCmsTab({ cms, navMenuItems, blogPosts }: AdminCmsTabProps) 
     }
 
     try {
+      if (auth.currentUser) {
+        await auth.currentUser.getIdToken(true);
+      }
       await setDoc(doc(db, 'cmsLanding', 'main'), {
         ...payload,
         updatedAt: serverTimestamp(),
