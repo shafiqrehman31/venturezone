@@ -3,12 +3,14 @@ import { signOut, type User } from 'firebase/auth';
 import {
   collection,
   doc,
+  getDoc,
   getDocs,
   limit,
   onSnapshot,
   orderBy,
   query,
   serverTimestamp,
+  setDoc,
   updateDoc,
   writeBatch,
 } from 'firebase/firestore';
@@ -80,11 +82,28 @@ export function AdminDashboard({ user, onViewSite }: AdminDashboardProps) {
     domain: string;
     endpoint: string;
   } | null>(null);
+  const [adminPermissionError, setAdminPermissionError] = useState('');
 
   // Bootstrap initial Firestore seed records if empty on first admin session
   useEffect(() => {
     async function ensureSeedData() {
       try {
+        try {
+          const adminRef = doc(db, 'admins', user.uid);
+          const adminDoc = await getDoc(adminRef);
+          if (!adminDoc.exists() && user.email) {
+            await setDoc(adminRef, {
+              uid: user.uid,
+              email: user.email,
+              displayName: (user.displayName || 'Operations Admin').slice(0, 120),
+              role: 'super_admin',
+              createdAt: serverTimestamp(),
+            });
+          }
+        } catch (adminErr) {
+          console.warn('Admin directory bootstrap check:', adminErr);
+        }
+
         const [invSnap, cmsSnap, blogSnap, navSnap] = await Promise.all([
           getDocs(query(collection(db, 'inventory'), limit(1))),
           getDocs(query(collection(db, 'cmsLanding'), limit(1))),
@@ -236,7 +255,7 @@ export function AdminDashboard({ user, onViewSite }: AdminDashboardProps) {
     }
 
     ensureSeedData();
-  }, []);
+  }, [user.uid, user.email, user.displayName]);
 
   // Fetch server-side Pipedrive CRM configuration status
   useEffect(() => {
@@ -250,9 +269,24 @@ export function AdminDashboard({ user, onViewSite }: AdminDashboardProps) {
 
   // Real-time Firestore listeners
   useEffect(() => {
+    function reportListenerError(err: unknown, op: OperationType, path: string) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.toLowerCase().includes('permission')) {
+        setAdminPermissionError(
+          `Firestore denied admin access on "${path}" for ${user.email || 'current user'} (verified: ${user.emailVerified}). Ensure rules are deployed to database "${db.app.options.projectId}".`
+        );
+      }
+      try {
+        handleFirestoreError(err, op, path);
+      } catch {
+        // Already logged cleanly via handleFirestoreError without crashing listener
+      }
+    }
+
     const unsubOrders = onSnapshot(
       query(collection(db, 'orders'), orderBy('createdAt', 'desc')),
       (snap) => {
+        setAdminPermissionError('');
         setOrders(
           snap.docs.map((d) => ({
             id: d.id,
@@ -260,7 +294,7 @@ export function AdminDashboard({ user, onViewSite }: AdminDashboardProps) {
           }))
         );
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'orders')
+      (err) => reportListenerError(err, OperationType.LIST, 'orders')
     );
 
     const unsubInventory = onSnapshot(
@@ -268,7 +302,7 @@ export function AdminDashboard({ user, onViewSite }: AdminDashboardProps) {
       (snap) => {
         setInventory(snap.docs.map((d) => d.data() as InventoryItem));
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'inventory')
+      (err) => reportListenerError(err, OperationType.LIST, 'inventory')
     );
 
     const unsubAlerts = onSnapshot(
@@ -281,7 +315,7 @@ export function AdminDashboard({ user, onViewSite }: AdminDashboardProps) {
           }))
         );
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'alerts')
+      (err) => reportListenerError(err, OperationType.LIST, 'alerts')
     );
 
     const unsubCms = onSnapshot(
@@ -367,7 +401,7 @@ export function AdminDashboard({ user, onViewSite }: AdminDashboardProps) {
           }))
         );
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'reportExports')
+      (err) => reportListenerError(err, OperationType.LIST, 'reportExports')
     );
 
     const unsubContacts = onSnapshot(
@@ -380,7 +414,7 @@ export function AdminDashboard({ user, onViewSite }: AdminDashboardProps) {
           }))
         );
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'contactInquiries')
+      (err) => reportListenerError(err, OperationType.LIST, 'contactInquiries')
     );
 
     return () => {
@@ -393,7 +427,7 @@ export function AdminDashboard({ user, onViewSite }: AdminDashboardProps) {
       unsubExports();
       unsubContacts();
     };
-  }, []);
+  }, [user.email, user.emailVerified]);
 
   async function handleSyncOrderToPipedrive(order: FormationOrder) {
     setSyncingOrderId(order.id);
@@ -663,6 +697,12 @@ export function AdminDashboard({ user, onViewSite }: AdminDashboardProps) {
         </header>
 
         <main className="mx-auto w-full max-w-7xl flex-1 space-y-6 p-4 sm:p-6">
+          {adminPermissionError && (
+            <div className="rounded-xl border border-red-200 bg-red-50 px-5 py-3.5 text-xs font-medium text-red-800">
+              {adminPermissionError}
+            </div>
+          )}
+
           {/* Low Inventory Operational Alert Banner */}
           {lowInventoryItems.length > 0 && (
             <div className="flex flex-col justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-5 py-3.5 sm:flex-row sm:items-center">

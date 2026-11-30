@@ -4,6 +4,10 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDoc,
+  getDocs,
+  limit,
+  query,
   serverTimestamp,
   setDoc,
   updateDoc,
@@ -25,6 +29,7 @@ import {
   Trash2,
   Users,
 } from 'lucide-react';
+import firebaseConfig from '../../firebase-applet-config.json';
 import { DEFAULT_FOUNDER_REVIEWS, DEFAULT_TEAM_MEMBERS } from '../data/defaults';
 import { auth, db } from '../lib/firebase';
 import {
@@ -106,6 +111,59 @@ function formatFirestoreWriteError(err: unknown, path: string): string {
     return 'Network connection unavailable. Check your internet connection and click Publish again.';
   }
   return `Unable to publish settings: ${rawMessage}`;
+}
+
+async function diagnoseCmsPermissionError(
+  err: unknown,
+  payloadBytes: number,
+  maxPhotoBytes: number
+): Promise<string> {
+  const baseMessage = formatFirestoreWriteError(err, 'cmsLanding/main');
+  const rawMessage = err instanceof Error ? err.message : String(err);
+  const code =
+    typeof err === 'object' && err !== null && 'code' in err
+      ? String((err as { code?: unknown }).code || '')
+      : '';
+
+  if (code !== 'permission-denied' && !rawMessage.toLowerCase().includes('permission')) {
+    return baseMessage;
+  }
+
+  let tokenEmail = 'none';
+  let tokenVerified = 'false';
+  let ordersRead = 'untested';
+  let adminDocStatus = 'untested';
+
+  try {
+    if (auth.currentUser) {
+      const tokenResult = await auth.currentUser.getIdTokenResult(true);
+      tokenEmail = String(tokenResult.claims.email || auth.currentUser.email || 'none');
+      tokenVerified = String(tokenResult.claims.email_verified ?? auth.currentUser.emailVerified);
+    }
+  } catch {
+    tokenEmail = auth.currentUser?.email || 'token-err';
+  }
+
+  try {
+    await getDocs(query(collection(db, 'orders'), limit(1)));
+    ordersRead = 'ok';
+  } catch (probeErr) {
+    ordersRead = probeErr instanceof Error ? probeErr.message : 'denied';
+  }
+
+  try {
+    if (auth.currentUser) {
+      const adm = await getDoc(doc(db, 'admins', auth.currentUser.uid));
+      adminDocStatus = adm.exists() ? 'exists' : 'missing';
+    }
+  } catch (probeErr) {
+    adminDocStatus = probeErr instanceof Error ? probeErr.message : 'denied';
+  }
+
+  const host = typeof window !== 'undefined' ? window.location.hostname : 'unknown';
+  const diagnosticSummary = `[diag host=${host} project=${firebaseConfig.projectId} db=${firebaseConfig.firestoreDatabaseId} tokenEmail=${tokenEmail} tokenVerified=${tokenVerified} ordersRead=${ordersRead} adminDoc=${adminDocStatus} bytes=${payloadBytes} maxPhoto=${maxPhotoBytes}]`;
+  console.error('CMS Publish Diagnostic:', diagnosticSummary);
+  return `${baseMessage} ${diagnosticSummary}`;
 }
 
 async function processUploadedAsset(
@@ -487,7 +545,17 @@ export function AdminCmsTab({ cms, navMenuItems, blogPosts }: AdminCmsTabProps) 
       setLandingSavedToast(true);
       setTimeout(() => setLandingSavedToast(false), 3500);
     } catch (err) {
-      setAssetError(formatFirestoreWriteError(err, 'cmsLanding/main'));
+      const maxPhotoBytes = Math.max(
+        0,
+        ...sanitizedReviews.map((r) => r.photoUrl.length),
+        ...sanitizedTeam.map((t) => t.photoUrl.length)
+      );
+      const diagnosticMessage = await diagnoseCmsPermissionError(
+        err,
+        estimatedBytes,
+        maxPhotoBytes
+      );
+      setAssetError(diagnosticMessage);
     } finally {
       setSavingLanding(false);
     }
