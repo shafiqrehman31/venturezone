@@ -808,17 +808,156 @@ function buildConfirmationEmailTemplate(input: ProposalEmailInput) {
   };
 }
 
+function cleanEnvValue(raw?: string): string {
+  const trimmed = (raw || '').trim();
+  if (
+    trimmed.length >= 2 &&
+    ((trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+      (trimmed.startsWith("'") && trimmed.endsWith("'")))
+  ) {
+    return trimmed.slice(1, -1).trim();
+  }
+  return trimmed;
+}
+
+function getEmailTransportConfig() {
+  const resendKey = cleanEnvValue(process.env.RESEND_API_KEY);
+  const resendFrom =
+    cleanEnvValue(process.env.RESEND_FROM_EMAIL) || 'Venture Zone UAE <info@venturezoneuae.com>';
+  const smtpHost = cleanEnvValue(process.env.SMTP_HOST);
+  const smtpUser = cleanEnvValue(process.env.SMTP_USER);
+  const smtpPass = cleanEnvValue(process.env.SMTP_PASS);
+  const parsedPort = Number(cleanEnvValue(process.env.SMTP_PORT) || 465);
+  const smtpPort = Number.isFinite(parsedPort) && parsedPort > 0 ? parsedPort : 465;
+  const smtpSecureRaw = cleanEnvValue(process.env.SMTP_SECURE);
+  const smtpSecure = smtpSecureRaw ? smtpSecureRaw.toLowerCase() === 'true' : smtpPort === 465;
+  const smtpFrom =
+    cleanEnvValue(process.env.SMTP_FROM) ||
+    `Venture Zone UAE <${smtpUser || 'info@venturezoneuae.com'}>`;
+  const adminLeadEmail =
+    cleanEnvValue(process.env.ADMIN_LEAD_EMAIL) ||
+    cleanEnvValue(process.env.SMTP_ADMIN_TO) ||
+    smtpUser ||
+    'info@venturezoneuae.com';
+
+  return {
+    resendKey,
+    resendFrom,
+    smtpHost,
+    smtpUser,
+    smtpPass,
+    smtpPort,
+    smtpSecure,
+    smtpFrom,
+    adminLeadEmail,
+  };
+}
+
+function buildAdminLeadEmail(
+  input: ProposalEmailInput & {
+    leadChannel?: string;
+    isGoogleAds?: boolean;
+    gclid?: string;
+    utmCampaign?: string;
+  },
+  adminToEmail: string
+) {
+  const safeName = stripHeaderLineBreaks(input.fullName).slice(0, 120);
+  const safeEmail = stripHeaderLineBreaks(input.email).slice(0, 200);
+  const safePhone = stripHeaderLineBreaks(`${input.countryCode || '+971'} ${input.whatsappNumber || ''}`).slice(0, 40);
+  const safeJurisdiction = stripHeaderLineBreaks(input.jurisdiction || 'All UAE Free Zones').slice(0, 80);
+  const safeService = stripHeaderLineBreaks(
+    input.serviceInterest || input.packageName || 'UAE Company Formation'
+  ).slice(0, 120);
+  const safeLeadRef = stripHeaderLineBreaks(input.leadRef || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
+  const safeFormName = stripHeaderLineBreaks(input.formName || 'website_form').slice(0, 40);
+  const safeChannel = stripHeaderLineBreaks(input.leadChannel || 'Organic / Direct').slice(0, 80);
+  const safeMsg = (input.message || '').trim().slice(0, 1200);
+  const totalAed = Math.round(Number(input.breakdown?.totalAed || input.estimatedTotalAed || 0));
+
+  const subject = `New Lead (${safeFormName}): ${safeName} · ${safeJurisdiction}${safeLeadRef ? ` [${safeLeadRef}]` : ''}`;
+
+  const text = [
+    `New Website Lead Submitted on venturezoneuae.com`,
+    ``,
+    `Lead Source / Channel: ${safeChannel}${input.isGoogleAds ? ' (Google Ads)' : ''}`,
+    `Form: ${safeFormName}`,
+    ...(safeLeadRef ? [`Reference ID: ${safeLeadRef}`] : []),
+    `Name: ${safeName}`,
+    `Email: ${safeEmail}`,
+    `WhatsApp: ${safePhone}`,
+    `Jurisdiction: ${safeJurisdiction}`,
+    `Service / Package: ${safeService}`,
+    ...(totalAed > 0 ? [`Estimated Setup Value: AED ${totalAed.toLocaleString()}`] : []),
+    ...(input.businessActivity ? [`Business Activity: ${stripHeaderLineBreaks(input.businessActivity)}`] : []),
+    ...(input.gclid ? [`GCLID: ${stripHeaderLineBreaks(input.gclid)}`] : []),
+    ...(input.utmCampaign ? [`UTM Campaign: ${stripHeaderLineBreaks(input.utmCampaign)}`] : []),
+    ...(safeMsg ? [`Notes: ${safeMsg}`] : []),
+  ].join('\n');
+
+  const html = `<!DOCTYPE html>
+<html lang="en">
+<body style="margin:0;padding:20px;background:#F8FAFC;font-family:Arial,Helvetica,sans-serif;color:#111827;">
+  <table role="presentation" width="600" cellspacing="0" cellpadding="0" style="max-width:600px;width:100%;margin:0 auto;background:#FFFFFF;border:1px solid #E2E8F0;border-radius:14px;overflow:hidden;">
+    <tr>
+      <td style="background:#111827;padding:18px 24px;border-bottom:4px solid #00b294;">
+        <div style="font-size:15px;font-weight:800;color:#FFFFFF;">New Website Lead · venturezoneuae.com</div>
+        <div style="margin-top:4px;font-size:12px;color:#00b294;font-weight:700;">Channel: ${escapeHtml(safeChannel)}${input.isGoogleAds ? ' · Google Ads Key Event' : ''}</div>
+      </td>
+    </tr>
+    <tr>
+      <td style="padding:22px 24px;font-size:13px;line-height:1.65;">
+        <p style="margin:0 0 12px;"><strong>Name:</strong> ${escapeHtml(safeName)}<br/>
+        <strong>Email:</strong> <a href="mailto:${escapeHtml(safeEmail)}">${escapeHtml(safeEmail)}</a><br/>
+        <strong>WhatsApp:</strong> ${escapeHtml(safePhone)}<br/>
+        <strong>Form:</strong> ${escapeHtml(safeFormName)}${safeLeadRef ? `<br/><strong>Reference ID:</strong> <code>${escapeHtml(safeLeadRef)}</code>` : ''}<br/>
+        <strong>Jurisdiction:</strong> ${escapeHtml(safeJurisdiction)}<br/>
+        <strong>Service / Package:</strong> ${escapeHtml(safeService)}${
+          totalAed > 0 ? `<br/><strong>Estimated Value:</strong> AED ${totalAed.toLocaleString()}` : ''
+        }${
+          input.businessActivity ? `<br/><strong>Business Activity:</strong> ${escapeHtml(input.businessActivity)}` : ''
+        }${
+          input.gclid ? `<br/><strong>GCLID:</strong> <code>${escapeHtml(input.gclid)}</code>` : ''
+        }${
+          input.utmCampaign ? `<br/><strong>Campaign:</strong> ${escapeHtml(input.utmCampaign)}` : ''
+        }${
+          safeMsg ? `<br/><strong>Notes:</strong> ${escapeHtml(safeMsg)}` : ''
+        }</p>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+
+  return {
+    toEmail: adminToEmail,
+    replyTo: safeEmail,
+    subject,
+    text,
+    html,
+  };
+}
+
 async function dispatchConfirmationEmail(
   template: ReturnType<typeof buildConfirmationEmailTemplate>,
-  pdfBuffer: Buffer | null
+  pdfBuffer: Buffer | null,
+  adminAlert?: ReturnType<typeof buildAdminLeadEmail>
 ): Promise<{
   emailStatus: 'sent' | 'template_ready' | 'failed';
   emailNote: string;
   provider: 'resend' | 'smtp' | 'preview';
+  adminNotified: boolean;
 }> {
-  const resendKey = process.env.RESEND_API_KEY?.trim();
-  const resendFrom =
-    process.env.RESEND_FROM_EMAIL?.trim() || 'Venture Zone UAE <info@venturezoneuae.com>';
+  const {
+    resendKey,
+    resendFrom,
+    smtpHost,
+    smtpUser,
+    smtpPass,
+    smtpPort,
+    smtpSecure,
+    smtpFrom,
+  } = getEmailTransportConfig();
 
   if (resendKey) {
     try {
@@ -854,13 +993,39 @@ async function dispatchConfirmationEmail(
           emailStatus: 'failed',
           emailNote: `Email delivery error (${emailRes.status}): ${errText.slice(0, 160)}`,
           provider: 'resend',
+          adminNotified: false,
         };
+      }
+
+      let adminNotified = false;
+      if (adminAlert && adminAlert.toEmail) {
+        try {
+          const adminRes = await fetch('https://api.resend.com/emails', {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${resendKey}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              from: resendFrom,
+              to: [adminAlert.toEmail],
+              reply_to: adminAlert.replyTo,
+              subject: adminAlert.subject,
+              html: adminAlert.html,
+              text: adminAlert.text,
+            }),
+          });
+          adminNotified = adminRes.ok;
+        } catch {
+          adminNotified = false;
+        }
       }
 
       return {
         emailStatus: 'sent',
-        emailNote: `Confirmation email with attached ${template.attachmentName} sent instantly to ${template.toEmail}.`,
+        emailNote: `Confirmation email with attached ${template.attachmentName} sent instantly to ${template.toEmail}${adminNotified && adminAlert ? ` (and lead alert to ${adminAlert.toEmail})` : ''}.`,
         provider: 'resend',
+        adminNotified,
       };
     } catch (err) {
       const errMsg = err instanceof Error ? err.message : 'Unable to reach Resend API';
@@ -868,20 +1033,10 @@ async function dispatchConfirmationEmail(
         emailStatus: 'failed',
         emailNote: errMsg.slice(0, 180),
         provider: 'resend',
+        adminNotified: false,
       };
     }
   }
-
-  const smtpHost = process.env.SMTP_HOST?.trim();
-  const smtpUser = process.env.SMTP_USER?.trim();
-  const smtpPass = process.env.SMTP_PASS?.trim();
-  const smtpPort = Number(process.env.SMTP_PORT || 465);
-  const smtpSecure =
-    process.env.SMTP_SECURE !== undefined
-      ? process.env.SMTP_SECURE.toLowerCase() === 'true'
-      : smtpPort === 465;
-  const smtpFrom =
-    process.env.SMTP_FROM?.trim() || `Venture Zone UAE <${smtpUser || 'info@venturezoneuae.com'}>`;
 
   if (smtpHost && smtpUser && smtpPass) {
     try {
@@ -891,6 +1046,7 @@ async function dispatchConfirmationEmail(
           emailStatus: 'failed',
           emailNote: 'SMTP package (nodemailer) is not installed. Run npm install or configure RESEND_API_KEY.',
           provider: 'smtp',
+          adminNotified: false,
         };
       }
       const nodemailer = nodemailerMod.default ?? nodemailerMod;
@@ -898,6 +1054,9 @@ async function dispatchConfirmationEmail(
         host: smtpHost,
         port: smtpPort,
         secure: smtpSecure,
+        connectionTimeout: 10000,
+        greetingTimeout: 10000,
+        socketTimeout: 15000,
         auth: {
           user: smtpUser,
           pass: smtpPass,
@@ -922,17 +1081,47 @@ async function dispatchConfirmationEmail(
           : [],
       });
 
+      let adminNotified = false;
+      if (adminAlert && adminAlert.toEmail) {
+        try {
+          await transporter.sendMail({
+            from: smtpFrom,
+            to: adminAlert.toEmail,
+            replyTo: adminAlert.replyTo,
+            subject: adminAlert.subject,
+            text: adminAlert.text,
+            html: adminAlert.html,
+          });
+          adminNotified = true;
+        } catch (adminErr) {
+          console.warn(
+            'Admin lead notification email failed:',
+            adminErr instanceof Error ? adminErr.message : adminErr
+          );
+        }
+      }
+
       return {
         emailStatus: 'sent',
-        emailNote: `Confirmation email with attached ${template.attachmentName} sent instantly to ${template.toEmail}.`,
+        emailNote: `Confirmation email with attached ${template.attachmentName} sent instantly to ${template.toEmail}${adminNotified && adminAlert ? ` (and lead alert to ${adminAlert.toEmail})` : ''}.`,
         provider: 'smtp',
+        adminNotified,
       };
     } catch (err) {
-      const errMsg = err instanceof Error ? err.message : 'SMTP delivery failed';
+      const rawMsg = err instanceof Error ? err.message : 'SMTP delivery failed';
+      let hint = rawMsg;
+      if (/altnames|certificate/i.test(rawMsg)) {
+        hint = `SSL certificate mismatch for ${smtpHost}. Copy the exact Outgoing Server hostname from cPanel -> Email Accounts -> Connect Devices into SMTP_HOST. (${rawMsg})`;
+      } else if (/ETIMEDOUT|ECONNREFUSED|ENOTFOUND/i.test(rawMsg)) {
+        hint = `Cannot connect to ${smtpHost}:${smtpPort}. Try SMTP_PORT=587 & SMTP_SECURE=false, or check cPanel Connect Devices hostname. (${rawMsg})`;
+      } else if (/535|auth|Authentication/i.test(rawMsg)) {
+        hint = `SMTP login rejected for ${smtpUser}. Verify SMTP_USER and SMTP_PASS in your Secrets/.env. (${rawMsg})`;
+      }
       return {
         emailStatus: 'failed',
-        emailNote: errMsg.slice(0, 180),
+        emailNote: hint.slice(0, 240),
         provider: 'smtp',
+        adminNotified: false,
       };
     }
   }
@@ -942,6 +1131,7 @@ async function dispatchConfirmationEmail(
     emailNote:
       'Your personalized confirmation email & Company Profile PDF are ready below (configure RESEND_API_KEY or SMTP_* secrets for live inbox dispatch).',
     provider: 'preview',
+    adminNotified: false,
   };
 }
 
@@ -1030,8 +1220,34 @@ async function handleLeadEmailSubmission(req: express.Request, res: express.Resp
     message,
   });
 
+  const emailCfg = getEmailTransportConfig();
+  const adminAlert = buildAdminLeadEmail(
+    {
+      formName,
+      leadRef,
+      fullName,
+      email,
+      countryCode,
+      whatsappNumber,
+      jurisdiction,
+      authority: typeof body?.authority === 'string' ? body.authority : undefined,
+      businessActivity: typeof body?.businessActivity === 'string' ? body.businessActivity : undefined,
+      serviceInterest,
+      visaCount: typeof body?.visaCount === 'number' ? body.visaCount : undefined,
+      packageName: typeof body?.packageName === 'string' ? body.packageName : undefined,
+      estimatedTotalAed: resolvedTotal,
+      breakdown: body?.breakdown,
+      message,
+      leadChannel,
+      isGoogleAds,
+      gclid: typeof body?.gclid === 'string' ? body.gclid : undefined,
+      utmCampaign: typeof body?.utmCampaign === 'string' ? body.utmCampaign : undefined,
+    },
+    emailCfg.adminLeadEmail
+  );
+
   const pdfBuffer = resolveCompanyProfilePdfBuffer();
-  const dispatch = await dispatchConfirmationEmail(template, pdfBuffer);
+  const dispatch = await dispatchConfirmationEmail(template, pdfBuffer, adminAlert);
 
   console.info(
     JSON.stringify({
@@ -1040,6 +1256,8 @@ async function handleLeadEmailSubmission(req: express.Request, res: express.Resp
       leadRef: leadRef || null,
       emailStatus: dispatch.emailStatus,
       provider: dispatch.provider,
+      adminNotified: dispatch.adminNotified,
+      emailNote: dispatch.emailStatus === 'failed' ? dispatch.emailNote : undefined,
     })
   );
 
@@ -1048,6 +1266,7 @@ async function handleLeadEmailSubmission(req: express.Request, res: express.Resp
     emailStatus: dispatch.emailStatus,
     emailNote: dispatch.emailNote,
     provider: dispatch.provider,
+    adminNotified: dispatch.adminNotified,
     keyEventName: 'lead_form_submitted',
     leadChannel,
     isGoogleAds,
@@ -1061,6 +1280,23 @@ async function handleLeadEmailSubmission(req: express.Request, res: express.Resp
     },
   });
 }
+
+app.get('/api/leads/email-status', (_req, res) => {
+  const cfg = getEmailTransportConfig();
+  const smtpConfigured = Boolean(cfg.smtpHost && cfg.smtpUser && cfg.smtpPass);
+  const resendConfigured = Boolean(cfg.resendKey);
+  res.json({
+    activeProvider: resendConfigured ? 'resend' : smtpConfigured ? 'smtp' : 'none',
+    resendConfigured,
+    smtpConfigured,
+    smtpHost: cfg.smtpHost || null,
+    smtpPort: cfg.smtpPort,
+    smtpSecure: cfg.smtpSecure,
+    smtpUser: cfg.smtpUser || null,
+    smtpFrom: cfg.smtpFrom,
+    adminLeadEmail: cfg.adminLeadEmail,
+  });
+});
 
 app.post('/api/leads/send-confirmation-email', async (req, res) => {
   await handleLeadEmailSubmission(req, res, 'cost_calculator');

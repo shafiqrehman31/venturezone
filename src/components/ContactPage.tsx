@@ -130,24 +130,35 @@ export function ContactPage({ cms, onStartQuote, onLeadSubmitted }: ContactPageP
         provider?: string;
         template?: LeadEmailTemplateSummary;
       }>(emailRes);
-      const json = parsedEmail.data;
-      if (json?.emailStatus) {
-        emailStatus = json.emailStatus;
-      }
-      if (json?.emailNote) {
-        emailNote = json.emailNote;
-      }
-      if (json?.provider) {
-        emailProvider = json.provider;
-      }
-      if (json?.template) {
-        fullTemplate = json.template;
-        emailSubject = json.template.subject;
-        templateBody = json.template.bodyText;
-        attachmentName = json.template.attachmentName;
+      if (parsedEmail.isHtml) {
+        emailStatus = 'failed';
+        emailNote =
+          'Email API returned HTML instead of JSON. Ensure GoDaddy is running the Node.js server (npm start) rather than static files only.';
+      } else {
+        const json = parsedEmail.data;
+        if (json?.emailStatus) {
+          emailStatus = json.emailStatus;
+        } else if (!parsedEmail.ok) {
+          emailStatus = 'failed';
+        }
+        if (json?.emailNote) {
+          emailNote = json.emailNote;
+        } else if (parsedEmail.errorMessage) {
+          emailNote = parsedEmail.errorMessage;
+        }
+        if (json?.provider) {
+          emailProvider = json.provider;
+        }
+        if (json?.template) {
+          fullTemplate = json.template;
+          emailSubject = json.template.subject;
+          templateBody = json.template.bodyText;
+          attachmentName = json.template.attachmentName;
+        }
       }
     } catch {
-      emailStatus = 'template_ready';
+      emailStatus = 'failed';
+      emailNote = 'Unable to reach /api/contact/send-proposal on the server.';
     }
 
     const inquiryStatus = emailStatus === 'sent' ? 'Proposal Sent' : 'New';

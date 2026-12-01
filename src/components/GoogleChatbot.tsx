@@ -380,19 +380,31 @@ export function GoogleChatbot({
           provider?: string;
           template?: LeadEmailTemplateSummary;
         }>(emailRes);
-        if (parsedEmail.data?.emailStatus) {
-          emailStatus = parsedEmail.data.emailStatus;
-        }
-        if (parsedEmail.data?.emailNote) {
-          emailNote = parsedEmail.data.emailNote;
-        }
-        if (parsedEmail.data?.provider) {
-          emailProvider = parsedEmail.data.provider;
-        }
-        if (parsedEmail.data?.template) {
-          emailTemplate = parsedEmail.data.template;
+        if (parsedEmail.isHtml) {
+          emailStatus = 'failed';
+          emailNote =
+            'Email API returned HTML instead of JSON. Ensure GoDaddy is running the Node.js server (npm start) rather than static files only.';
+        } else {
+          if (parsedEmail.data?.emailStatus) {
+            emailStatus = parsedEmail.data.emailStatus;
+          } else if (!parsedEmail.ok) {
+            emailStatus = 'failed';
+          }
+          if (parsedEmail.data?.emailNote) {
+            emailNote = parsedEmail.data.emailNote;
+          } else if (parsedEmail.errorMessage) {
+            emailNote = parsedEmail.errorMessage;
+          }
+          if (parsedEmail.data?.provider) {
+            emailProvider = parsedEmail.data.provider;
+          }
+          if (parsedEmail.data?.template) {
+            emailTemplate = parsedEmail.data.template;
+          }
         }
       } catch {
+        emailStatus = 'failed';
+        emailNote = 'Unable to reach /api/leads/send-confirmation-email on the server.';
         notifyBackendKeyEvent({
           formName: 'zoya_callback',
           leadRef: trackingCode,

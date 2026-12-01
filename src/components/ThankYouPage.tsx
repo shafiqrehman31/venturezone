@@ -258,16 +258,26 @@ export function ThankYouPage({
                   className={`rounded-lg px-2.5 py-1 text-[11px] font-bold ${
                     data.emailStatus === 'sent'
                       ? 'bg-[#00b294]/15 text-[#008A72]'
-                      : 'bg-amber-100 text-amber-800'
+                      : data.emailStatus === 'failed'
+                        ? 'bg-red-100 text-red-700'
+                        : 'bg-amber-100 text-amber-800'
                   }`}
                 >
                   {data.emailStatus === 'sent'
                     ? 'Sent to Inbox Instantly'
-                    : 'Confirmation Template Ready'}
+                    : data.emailStatus === 'failed'
+                      ? 'Email Delivery Issue'
+                      : 'Confirmation Template Ready'}
                 </span>
               </div>
 
-              <p className="mt-3 text-xs text-slate-600">{data.emailNote}</p>
+              <p
+                className={`mt-3 text-xs ${
+                  data.emailStatus === 'failed' ? 'font-medium text-red-700' : 'text-slate-600'
+                }`}
+              >
+                {data.emailNote}
+              </p>
 
               <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
                 <span className="font-semibold text-slate-500">Subject:</span>
