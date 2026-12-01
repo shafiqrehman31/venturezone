@@ -35,10 +35,116 @@ interface PipedriveSyncPayload {
   packageName: string;
   estimatedTotalAed: number;
   source?: string;
+  leadChannel?: string;
+  isGoogleAds?: boolean;
+  gclid?: string;
+  utmSource?: string;
+  utmMedium?: string;
+  utmCampaign?: string;
+  utmTerm?: string;
+  keyEventName?: string;
+}
+
+interface LeadKeyEventLogItem {
+  keyEventId: string;
+  eventName: string;
+  ga4EventName: string;
+  formName: string;
+  leadRef: string;
+  leadChannel: string;
+  isGoogleAds: boolean;
+  gclid?: string;
+  utmSource?: string;
+  utmMedium?: string;
+  utmCampaign?: string;
+  utmTerm?: string;
+  jurisdiction?: string;
+  estimatedValueAed: number;
+  recordedAt: string;
+}
+
+const recentLeadKeyEvents: LeadKeyEventLogItem[] = [];
+
+function recordServerKeyEvent(input: Omit<LeadKeyEventLogItem, 'keyEventId' | 'recordedAt'>) {
+  const entry: LeadKeyEventLogItem = {
+    keyEventId: `srv_evt_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+    recordedAt: new Date().toISOString(),
+    ...input,
+  };
+  recentLeadKeyEvents.unshift(entry);
+  if (recentLeadKeyEvents.length > 200) {
+    recentLeadKeyEvents.length = 200;
+  }
+  console.info(
+    JSON.stringify({
+      type: 'BACKEND_KEY_EVENT',
+      keyEventId: entry.keyEventId,
+      eventName: entry.eventName,
+      formName: entry.formName,
+      leadRef: entry.leadRef,
+      leadChannel: entry.leadChannel,
+      isGoogleAds: entry.isGoogleAds,
+      gclid: entry.gclid || null,
+      utmCampaign: entry.utmCampaign || null,
+      estimatedValueAed: entry.estimatedValueAed,
+      recordedAt: entry.recordedAt,
+    })
+  );
+  return entry;
 }
 
 app.get('/api/health', (_req, res) => {
   res.json({ status: 'ok', timestamp: new Date().toISOString() });
+});
+
+app.post('/api/leads/key-event', (req, res) => {
+  const body = req.body as Record<string, unknown>;
+  const formName = typeof body?.formName === 'string' ? body.formName.slice(0, 40) : '';
+  const leadRef = typeof body?.leadRef === 'string' ? body.leadRef.slice(0, 128) : '';
+
+  if (
+    !['cost_calculator', 'contact_proposal', 'consultation_desk', 'zoya_callback'].includes(
+      formName
+    ) ||
+    leadRef.length < 2
+  ) {
+    res.status(400).json({ error: 'Invalid lead key event payload.' });
+    return;
+  }
+
+  const isGoogleAds = Boolean(body?.isGoogleAds);
+  const leadChannel =
+    typeof body?.leadChannel === 'string' && body.leadChannel.trim()
+      ? body.leadChannel.trim().slice(0, 80)
+      : isGoogleAds
+        ? 'Google Ads'
+        : 'Organic / Direct';
+
+  const recorded = recordServerKeyEvent({
+    eventName: 'lead_form_submitted',
+    ga4EventName: 'generate_lead',
+    formName,
+    leadRef,
+    leadChannel,
+    isGoogleAds,
+    gclid: typeof body?.gclid === 'string' ? body.gclid.slice(0, 200) : undefined,
+    utmSource: typeof body?.utmSource === 'string' ? body.utmSource.slice(0, 120) : undefined,
+    utmMedium: typeof body?.utmMedium === 'string' ? body.utmMedium.slice(0, 120) : undefined,
+    utmCampaign: typeof body?.utmCampaign === 'string' ? body.utmCampaign.slice(0, 160) : undefined,
+    utmTerm: typeof body?.utmTerm === 'string' ? body.utmTerm.slice(0, 160) : undefined,
+    jurisdiction:
+      typeof body?.jurisdiction === 'string' ? body.jurisdiction.slice(0, 80) : undefined,
+    estimatedValueAed: Math.max(0, Math.min(1000000, Number(body?.estimatedValueAed || 0))),
+  });
+
+  res.status(201).json({
+    recorded: true,
+    keyEventId: recorded.keyEventId,
+    eventName: recorded.eventName,
+    ga4EventName: recorded.ga4EventName,
+    leadChannel: recorded.leadChannel,
+    isGoogleAds: recorded.isGoogleAds,
+  });
 });
 
 app.get(['/company-profile.pdf', '/booklet.pdf', '/api/booklet.pdf'], (req, res) => {
@@ -128,11 +234,12 @@ app.post('/api/pipedrive/sync', async (req, res) => {
 
     const personId = String(personJson.data.id);
 
+    const dealTitleTag = payload.isGoogleAds ? '[Google Ads] ' : '';
     const dealRes = await fetch(`${baseUrl}/deals?api_token=${encodeURIComponent(token)}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        title: `[${payload.trackingCode}] ${payload.fullName} — ${payload.packageName || 'UAE Setup'}`,
+        title: `${dealTitleTag}[${payload.trackingCode}] ${payload.fullName} — ${payload.packageName || 'UAE Setup'}`,
         person_id: personJson.data.id,
         value: Number(payload.estimatedTotalAed || 0),
         currency: 'AED',
@@ -151,6 +258,19 @@ app.post('/api/pipedrive/sync', async (req, res) => {
 
     const dealId = String(dealJson.data.id);
 
+    const attributionLines = [
+      `Key Event: ${escapeHtml(String(payload.keyEventName || 'lead_form_submitted'))}`,
+      `Lead Channel: ${escapeHtml(String(payload.leadChannel || (payload.isGoogleAds ? 'Google Ads' : 'Organic / Direct')))}`,
+      ...(payload.gclid ? [`Google Click ID (gclid): ${escapeHtml(String(payload.gclid).slice(0, 200))}`] : []),
+      ...(payload.utmCampaign ? [`UTM Campaign: ${escapeHtml(String(payload.utmCampaign).slice(0, 160))}`] : []),
+      ...(payload.utmSource || payload.utmMedium
+        ? [
+            `UTM Source/Medium: ${escapeHtml(String(payload.utmSource || '-').slice(0, 120))} / ${escapeHtml(String(payload.utmMedium || '-').slice(0, 120))}`,
+          ]
+        : []),
+      ...(payload.utmTerm ? [`Search Keyword (utm_term): ${escapeHtml(String(payload.utmTerm).slice(0, 160))}`] : []),
+    ];
+
     await fetch(`${baseUrl}/notes?api_token=${encodeURIComponent(token)}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -159,12 +279,14 @@ app.post('/api/pipedrive/sync', async (req, res) => {
         person_id: personJson.data.id,
         content: [
           `<b>venturezoneuae.com Quote Summary</b>`,
-          `Reference: ${payload.trackingCode}`,
-          `Jurisdiction: ${payload.jurisdiction || 'Free Zone'} (${payload.authority || 'All UAE Free Zone Authorities'})`,
-          `Activity: ${payload.businessActivity || 'Consultancy'}`,
+          `Reference: ${escapeHtml(payload.trackingCode)}`,
+          `Jurisdiction: ${escapeHtml(payload.jurisdiction || 'Free Zone')} (${escapeHtml(payload.authority || 'All UAE Free Zone Authorities')})`,
+          `Activity: ${escapeHtml(payload.businessActivity || 'Consultancy')}`,
           `Visas: ${payload.visaCount ?? 0}`,
           `Estimated Total: AED ${Number(payload.estimatedTotalAed || 0).toLocaleString()}`,
-          `Traffic Source: ${payload.source || 'Google Ads Landing'}`,
+          `Traffic Source: ${escapeHtml(payload.source || 'Google Ads Landing')}`,
+          `<br/><b>Acquisition &amp; Key Event Attribution</b>`,
+          ...attributionLines,
         ].join('<br/>'),
       }),
     }).catch(() => undefined);
@@ -423,54 +545,191 @@ function resolveCompanyProfilePdfBuffer(): Buffer | null {
   return filePath ? fs.readFileSync(filePath) : null;
 }
 
+interface ConfirmationBreakdownInput {
+  packageName?: string;
+  authority?: string;
+  licenseFeeAed?: number;
+  establishmentCardAed?: number;
+  visaAllocationAed?: number;
+  emiratesIdMedicalAed?: number;
+  bankSupportFeeAed?: number;
+  totalAed?: number;
+  totalUsd?: number;
+}
+
 interface ProposalEmailInput {
+  formName?: string;
+  leadRef?: string;
   fullName: string;
   email: string;
   countryCode: string;
   whatsappNumber: string;
   jurisdiction: string;
-  serviceInterest: string;
+  authority?: string;
+  businessActivity?: string;
+  serviceInterest?: string;
+  visaCount?: number;
+  packageName?: string;
+  estimatedTotalAed?: number;
+  breakdown?: ConfirmationBreakdownInput;
+  zeroVisaPriceAed?: number;
+  oneVisaPriceAed?: number;
+  mainlandPriceAed?: number;
   message?: string;
 }
 
-function buildProposalEmailTemplate(input: ProposalEmailInput) {
+function buildConfirmationEmailTemplate(input: ProposalEmailInput) {
   const safeName = stripHeaderLineBreaks(input.fullName).slice(0, 120);
   const safeEmail = stripHeaderLineBreaks(input.email).slice(0, 200);
-  const safePhone = stripHeaderLineBreaks(`${input.countryCode} ${input.whatsappNumber}`).slice(0, 40);
+  const safePhone = stripHeaderLineBreaks(`${input.countryCode || '+971'} ${input.whatsappNumber || ''}`).slice(0, 40);
   const safeJurisdiction = stripHeaderLineBreaks(input.jurisdiction || 'All UAE Free Zones').slice(0, 80);
-  const safeService = stripHeaderLineBreaks(input.serviceInterest || 'Company Formation').slice(0, 120);
+  const safeAuthority = stripHeaderLineBreaks(
+    input.authority || (safeJurisdiction.includes('Mainland') ? 'Dubai Economy & Tourism (DET)' : 'All UAE Free Zone Authorities')
+  ).slice(0, 100);
+  const safeActivity = stripHeaderLineBreaks(input.businessActivity || '').slice(0, 120);
+  const safeService = stripHeaderLineBreaks(
+    input.serviceInterest || input.packageName || 'UAE Company Formation'
+  ).slice(0, 120);
+  const safeLeadRef = stripHeaderLineBreaks(input.leadRef || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
   const safeMsg = (input.message || '').trim().slice(0, 1200);
 
-  const subject = `Your UAE Business Setup Proposal & Company Profile — ${safeJurisdiction}`;
+  const zeroPrice = Number(input.zeroVisaPriceAed || 5999);
+  const onePrice = Number(input.oneVisaPriceAed || 10500);
+  const mainlandPrice = Number(input.mainlandPriceAed || 10999);
+
+  const hasQuoteBreakdown = Boolean(
+    input.breakdown && typeof input.breakdown.totalAed === 'number' && input.breakdown.totalAed > 0
+  );
+  const bd = input.breakdown;
+  const totalAed = hasQuoteBreakdown
+    ? Math.round(Number(bd?.totalAed || 0))
+    : Math.round(Number(input.estimatedTotalAed || 0));
+  const totalUsd = hasQuoteBreakdown
+    ? Math.round(Number(bd?.totalUsd || Math.round(totalAed / 3.6725)))
+    : Math.round(totalAed / 3.6725);
+
+  const subject = safeLeadRef
+    ? `Your Venture Zone UAE Confirmation & Setup Proposal [Ref: ${safeLeadRef}]`
+    : `Your UAE Business Setup Proposal & Company Profile — ${safeJurisdiction}`;
+
+  const quoteLinesText = hasQuoteBreakdown
+    ? [
+        `Itemized UAE Setup Cost Breakdown (${safeJurisdiction} · ${safeAuthority}):`,
+        `- Trade License / Authority Fee: AED ${Number(bd?.licenseFeeAed || 0).toLocaleString()}`,
+        `- Establishment Card & E-Channel / Service Fee: AED ${Number(bd?.establishmentCardAed || 0).toLocaleString()}`,
+        `- Visa Allocation (${Number(input.visaCount ?? 0)}): AED ${Number(bd?.visaAllocationAed || 0).toLocaleString()}`,
+        `- Medical & Emirates ID Typing: AED ${Number(bd?.emiratesIdMedicalAed || 0).toLocaleString()}`,
+        `- Bank KYC Pre-Vetting & Coordination: ${
+          Number(bd?.bankSupportFeeAed || 0) === 0
+            ? 'Included'
+            : `AED ${Number(bd?.bankSupportFeeAed || 0).toLocaleString()}`
+        }`,
+        `- Total Estimated Setup: AED ${totalAed.toLocaleString()} (Approx. USD $${totalUsd.toLocaleString()})`,
+      ]
+    : [
+        `Transparent UAE Setup Packages (Gov/Authority Fees Separated From Service Fee):`,
+        `- 0-Visa UAE Free Zone License: AED ${zeroPrice.toLocaleString()} (Gov AED ${(zeroPrice - 799).toLocaleString()} + Service AED 799)`,
+        `- 1-Visa Free Zone (All-Inclusive): AED ${onePrice.toLocaleString()} (Gov AED ${(onePrice - 1750).toLocaleString()} + Service AED 1,750)`,
+        `- Dubai Mainland Instant Setup (DET): AED ${mainlandPrice.toLocaleString()} (Gov AED ${(mainlandPrice - 1800).toLocaleString()} + Service AED 1,800)`,
+      ];
 
   const text = [
     `Dear ${safeName},`,
     ``,
-    `Thank you for contacting venturezoneuae.com regarding ${safeService} (${safeJurisdiction}).`,
+    `Thank you for choosing venturezoneuae.com! Your submission has been confirmed and logged with our Dubai Corporate Advisory Desk.${
+      safeLeadRef ? ` Your reference code is: ${safeLeadRef}.` : ''
+    }`,
     ``,
-    `Attached to this email is our Company Profile & Transparent Setup Proposal (venturezoneuae-company-profile.pdf), separating UAE Authority/Government fees from Venture Zone's fixed service fee across all UAE Free Zone authorities and Dubai Mainland (DET):`,
+    ...quoteLinesText,
     ``,
-    `- 0-Visa UAE Free Zone License: AED 5,999 (Authority/Gov AED 5,200 + Service AED 799)`,
-    `- 1-Visa Free Zone (All-Inclusive): AED 10,500 (Authority/Gov AED 8,750 + Service AED 1,750)`,
-    `- Dubai Mainland Instant Setup (DET): AED 10,999 (Authority/Gov AED 9,199 + Service AED 1,800)`,
-    ``,
-    `Note: Corporate banking accounts remain subject to the issuing bank's independent KYC/AML review (we provide pre-vetting and onboarding coordination). Official authority rates remain subject to UAE regulatory updates.`,
-    ``,
-    `Your Submitted Request Summary:`,
-    `- Name: ${safeName}`,
+    `Your Submitted Details:`,
+    ...(safeLeadRef ? [`- Reference ID: ${safeLeadRef}`] : []),
+    `- Full Name: ${safeName}`,
     `- Email: ${safeEmail}`,
     `- WhatsApp: ${safePhone}`,
     `- Jurisdiction: ${safeJurisdiction}`,
-    `- Service Interest: ${safeService}`,
+    `- Service / Package: ${safeService}`,
+    ...(safeActivity ? [`- Business Activity: ${safeActivity}`] : []),
     ...(safeMsg ? [`- Notes: ${safeMsg}`] : []),
     ``,
-    `A senior UAE corporate formation advisor will review your preferred activity and reach out shortly with tailored authority recommendations.`,
+    `What Happens Next:`,
+    `1. Advisor Verification (15-30 mins): Your senior UAE formation specialist will contact you on WhatsApp to confirm activity eligibility and trade name options.`,
+    `2. 48-Hour E-License Issuance: Once KYC/passport review is cleared, we file remotely with the UAE authority.`,
+    `3. Emirates ID & Corporate Bank Onboarding: Receive KYC pre-vetting support for Wio Business, Mashreq NeoBiz, and RAKBANK.`,
     ``,
-    `Best regards,`,
+    `Track your live application status anytime at: https://venturezoneuae.com/#tracker`,
+    `Attached to this email is our Company Profile & Process Booklet (venturezoneuae-company-profile.pdf).`,
+    ``,
+    `Note: Corporate banking accounts remain subject to the issuing bank's independent KYC/AML review. Official authority rates remain subject to UAE regulatory updates.`,
+    ``,
+    `Warm regards,`,
     `Venture Zone Corporate Advisory Desk`,
     `Email: info@venturezoneuae.com`,
     `Web: https://venturezoneuae.com`,
   ].join('\n');
+
+  const pricingHtmlSection = hasQuoteBreakdown
+    ? `
+      <div style="margin:20px 0 8px;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:#008A72;">
+        Your Itemized UAE Setup Breakdown
+      </div>
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:0 0 18px;border:1px solid #E2E8F0;border-radius:12px;background:#FAFAFB;">
+        <tr>
+          <td style="padding:12px 16px;border-bottom:1px solid #E2E8F0;font-size:13px;color:#334155;">Trade License / Authority Fee (${escapeHtml(safeAuthority)})</td>
+          <td align="right" style="padding:12px 16px;border-bottom:1px solid #E2E8F0;font-size:13px;font-weight:700;color:#111827;white-space:nowrap;">AED ${Number(bd?.licenseFeeAed || 0).toLocaleString()}</td>
+        </tr>
+        <tr>
+          <td style="padding:12px 16px;border-bottom:1px solid #E2E8F0;font-size:13px;color:#334155;">Establishment Card, E-Channel &amp; Service Fee</td>
+          <td align="right" style="padding:12px 16px;border-bottom:1px solid #E2E8F0;font-size:13px;font-weight:700;color:#111827;white-space:nowrap;">AED ${Number(bd?.establishmentCardAed || 0).toLocaleString()}</td>
+        </tr>
+        <tr>
+          <td style="padding:12px 16px;border-bottom:1px solid #E2E8F0;font-size:13px;color:#334155;">Visa Allocation (${Number(input.visaCount ?? 0)} Visa)</td>
+          <td align="right" style="padding:12px 16px;border-bottom:1px solid #E2E8F0;font-size:13px;font-weight:700;color:#111827;white-space:nowrap;">AED ${Number(bd?.visaAllocationAed || 0).toLocaleString()}</td>
+        </tr>
+        <tr>
+          <td style="padding:12px 16px;border-bottom:1px solid #E2E8F0;font-size:13px;color:#334155;">Medical &amp; Emirates ID Typing</td>
+          <td align="right" style="padding:12px 16px;border-bottom:1px solid #E2E8F0;font-size:13px;font-weight:700;color:#111827;white-space:nowrap;">AED ${Number(bd?.emiratesIdMedicalAed || 0).toLocaleString()}</td>
+        </tr>
+        <tr>
+          <td style="padding:12px 16px;border-bottom:1px solid #E2E8F0;font-size:13px;color:#334155;">Corporate Bank KYC Pre-Vetting</td>
+          <td align="right" style="padding:12px 16px;border-bottom:1px solid #E2E8F0;font-size:13px;font-weight:700;color:#008A72;white-space:nowrap;">${
+            Number(bd?.bankSupportFeeAed || 0) === 0
+              ? 'Included'
+              : `AED ${Number(bd?.bankSupportFeeAed || 0).toLocaleString()}`
+          }</td>
+        </tr>
+        <tr>
+          <td style="padding:14px 16px;font-size:14px;font-weight:700;color:#111827;">Total Estimated Setup</td>
+          <td align="right" style="padding:14px 16px;font-size:16px;font-weight:800;color:#ff0031;white-space:nowrap;">AED ${totalAed.toLocaleString()} <span style="display:block;font-size:11px;font-weight:500;color:#64748B;">Approx. USD $${totalUsd.toLocaleString()}</span></td>
+        </tr>
+      </table>`
+    : `
+      <div style="margin:20px 0 8px;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:#008A72;">
+        Transparent UAE Setup Packages
+      </div>
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:0 0 18px;border:1px solid #E2E8F0;border-radius:12px;background:#FAFAFB;">
+        <tr>
+          <td style="padding:14px 16px;border-bottom:1px solid #E2E8F0;font-size:13px;">
+            <strong style="color:#111827;">0-Visa UAE Free Zone License</strong><br/>
+            <span style="color:#64748B;">Gov/Authority AED ${Math.max(1000, zeroPrice - 799).toLocaleString()} + Service AED 799</span>
+          </td>
+          <td align="right" style="padding:14px 16px;border-bottom:1px solid #E2E8F0;font-size:14px;font-weight:700;color:#ff0031;white-space:nowrap;">AED ${zeroPrice.toLocaleString()}</td>
+        </tr>
+        <tr>
+          <td style="padding:14px 16px;border-bottom:1px solid #E2E8F0;font-size:13px;">
+            <strong style="color:#111827;">1-Visa Free Zone (All-Inclusive)</strong><br/>
+            <span style="color:#64748B;">Gov/Authority AED ${Math.max(4150, onePrice - 1750).toLocaleString()} + Service AED 1,750 · Visa + EID + Bank KYC</span>
+          </td>
+          <td align="right" style="padding:14px 16px;border-bottom:1px solid #E2E8F0;font-size:14px;font-weight:700;color:#ff0031;white-space:nowrap;">AED ${onePrice.toLocaleString()}</td>
+        </tr>
+        <tr>
+          <td style="padding:14px 16px;font-size:13px;">
+            <strong style="color:#111827;">Dubai Mainland Instant Setup (DET)</strong><br/>
+            <span style="color:#64748B;">Gov/Authority AED ${Math.max(4000, mainlandPrice - 1800).toLocaleString()} + Service AED 1,800 · Full UAE Market + 1 Visa</span>
+          </td>
+          <td align="right" style="padding:14px 16px;font-size:14px;font-weight:700;color:#ff0031;white-space:nowrap;">AED ${mainlandPrice.toLocaleString()}</td>
+        </tr>
+      </table>`;
 
   const html = `<!DOCTYPE html>
 <html lang="en">
@@ -481,57 +740,55 @@ function buildProposalEmailTemplate(input: ProposalEmailInput) {
         <table role="presentation" width="600" cellspacing="0" cellpadding="0" style="max-width:600px;width:100%;background:#FFFFFF;border:1px solid #E2E8F0;border-radius:16px;overflow:hidden;">
           <tr>
             <td style="background:#111827;padding:24px 28px;border-bottom:4px solid #ff0031;">
-              <div style="font-size:18px;font-weight:700;color:#FFFFFF;letter-spacing:-0.01em;">venturezoneuae.com</div>
-              <div style="margin-top:4px;font-size:12px;color:#00b294;font-weight:700;">UAE COMPANY FORMATION PROPOSAL &amp; COMPANY PROFILE</div>
+              <div style="font-size:19px;font-weight:800;color:#FFFFFF;letter-spacing:-0.01em;">venturezoneuae.com</div>
+              <div style="margin-top:4px;font-size:12px;color:#00b294;font-weight:700;">CONFIRMED · UAE COMPANY FORMATION PROPOSAL &amp; PROFILE</div>
             </td>
           </tr>
           <tr>
             <td style="padding:28px;">
-              <p style="margin:0 0 14px;font-size:15px;font-weight:700;color:#111827;">Dear ${escapeHtml(safeName)},</p>
+              <p style="margin:0 0 12px;font-size:16px;font-weight:700;color:#111827;">Dear ${escapeHtml(safeName)},</p>
               <p style="margin:0 0 16px;font-size:14px;line-height:1.6;color:#334155;">
-                Thank you for contacting <strong>venturezoneuae.com</strong> regarding <strong>${escapeHtml(safeService)}</strong> (${escapeHtml(safeJurisdiction)}).
-                Please find attached our official <strong>Company Profile &amp; Transparent Pricing Proposal</strong> (<code>venturezoneuae-company-profile.pdf</code>), itemizing UAE Government/Authority fees vs. Venture Zone's fixed service fee.
+                Thank you for submitting your UAE company setup inquiry with <strong>venturezoneuae.com</strong>.
+                Your request is confirmed and assigned to our Dubai advisory desk, and our official <strong>Company Profile PDF</strong> (<code>venturezoneuae-company-profile.pdf</code>) is attached.
               </p>
-              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:18px 0;border:1px solid #E2E8F0;border-radius:12px;background:#FAFAFB;">
-                <tr>
-                  <td style="padding:14px 16px;border-bottom:1px solid #E2E8F0;font-size:13px;">
-                    <strong style="color:#111827;">0-Visa UAE Free Zone License</strong><br/>
-                    <span style="color:#64748B;">Gov/Authority AED 5,200 + Venture Zone Service AED 799</span>
-                  </td>
-                  <td align="right" style="padding:14px 16px;border-bottom:1px solid #E2E8F0;font-size:14px;font-weight:700;color:#ff0031;white-space:nowrap;">AED 5,999</td>
-                </tr>
-                <tr>
-                  <td style="padding:14px 16px;border-bottom:1px solid #E2E8F0;font-size:13px;">
-                    <strong style="color:#111827;">1-Visa Free Zone (All-Inclusive)</strong><br/>
-                    <span style="color:#64748B;">Gov/Authority AED 8,750 + Service AED 1,750 · Visa + EID + Bank KYC</span>
-                  </td>
-                  <td align="right" style="padding:14px 16px;border-bottom:1px solid #E2E8F0;font-size:14px;font-weight:700;color:#ff0031;white-space:nowrap;">AED 10,500</td>
-                </tr>
-                <tr>
-                  <td style="padding:14px 16px;font-size:13px;">
-                    <strong style="color:#111827;">Dubai Mainland Instant Setup (DET)</strong><br/>
-                    <span style="color:#64748B;">Gov/Authority AED 9,199 + Service AED 1,800 · Full UAE Market + 1 Visa</span>
-                  </td>
-                  <td align="right" style="padding:14px 16px;font-size:14px;font-weight:700;color:#ff0031;white-space:nowrap;">AED 10,999</td>
-                </tr>
-              </table>
-              <div style="margin:18px 0;padding:14px 16px;border-left:4px solid #00b294;background:#F0FDFA;border-radius:8px;font-size:13px;color:#111827;">
-                <strong>Your Inquiry Details</strong><br/>
+              ${
+                safeLeadRef
+                  ? `<div style="margin:0 0 18px;padding:12px 16px;border-radius:10px;background:#111827;color:#FFFFFF;font-size:13px;">
+                      <span style="color:#94A3B8;">Reference Code:</span> <strong style="font-family:monospace;font-size:14px;color:#00b294;">${escapeHtml(safeLeadRef)}</strong>
+                    </div>`
+                  : ''
+              }
+              ${pricingHtmlSection}
+              <div style="margin:18px 0;padding:14px 16px;border-left:4px solid #00b294;background:#F0FDFA;border-radius:8px;font-size:13px;line-height:1.6;color:#111827;">
+                <strong>Your Confirmed Submission</strong><br/>
+                Name: ${escapeHtml(safeName)}<br/>
                 Email: ${escapeHtml(safeEmail)}<br/>
                 WhatsApp: ${escapeHtml(safePhone)}<br/>
                 Jurisdiction: ${escapeHtml(safeJurisdiction)}<br/>
-                Service Interest: ${escapeHtml(safeService)}
+                Service / Package: ${escapeHtml(safeService)}
+                ${safeActivity ? `<br/>Business Activity: ${escapeHtml(safeActivity)}` : ''}
                 ${safeMsg ? `<br/>Notes: ${escapeHtml(safeMsg)}` : ''}
               </div>
-              <p style="margin:0;font-size:13px;line-height:1.6;color:#475569;">
-                Our senior corporate formation specialist will follow up with exact authority options tailored to your business activity. Reply directly to this email anytime with questions.
-              </p>
+              <div style="margin:18px 0;padding:16px;border:1px solid #E2E8F0;border-radius:12px;background:#FFFFFF;">
+                <div style="font-size:13px;font-weight:700;color:#111827;margin-bottom:8px;">What Happens Next</div>
+                <ol style="margin:0;padding-left:18px;font-size:13px;line-height:1.6;color:#475569;">
+                  <li><strong>Advisor Outreach (15–30 mins):</strong> Your dedicated specialist confirms business activity &amp; authority availability on WhatsApp.</li>
+                  <li><strong>48-Hour E-License Issue:</strong> Remote KYC filing &amp; digital Trade License issuance without visiting Dubai first.</li>
+                  <li><strong>Emirates ID &amp; Bank Onboarding:</strong> 3-day Dubai biometrics support &amp; Wio/Mashreq KYC pre-vetting.</li>
+                </ol>
+              </div>
+              <div style="margin:22px 0 8px;text-align:center;">
+                <a href="https://venturezoneuae.com/#tracker" style="display:inline-block;background:#ff0031;color:#FFFFFF;text-decoration:none;font-size:13px;font-weight:700;padding:12px 22px;border-radius:10px;">
+                  Track Your Application Online
+                </a>
+              </div>
             </td>
           </tr>
           <tr>
-            <td style="background:#F8FAFC;padding:18px 28px;border-top:1px solid #E2E8F0;font-size:12px;color:#64748B;">
+            <td style="background:#F8FAFC;padding:18px 28px;border-top:1px solid #E2E8F0;font-size:12px;line-height:1.5;color:#64748B;">
               <strong style="color:#111827;">Venture Zone Corporate Advisory Desk</strong><br/>
-              Email: info@venturezoneuae.com &nbsp;|&nbsp; Web: https://venturezoneuae.com
+              Email: info@venturezoneuae.com &nbsp;|&nbsp; Web: https://venturezoneuae.com<br/>
+              <span style="font-size:11px;color:#94A3B8;">Corporate bank accounts remain subject to issuing bank KYC/AML approval. Official UAE authority fees remain subject to regulatory schedules.</span>
             </td>
           </tr>
         </table>
@@ -551,14 +808,166 @@ function buildProposalEmailTemplate(input: ProposalEmailInput) {
   };
 }
 
-app.post('/api/contact/send-proposal', async (req, res) => {
-  const body = req.body as Partial<ProposalEmailInput>;
+async function dispatchConfirmationEmail(
+  template: ReturnType<typeof buildConfirmationEmailTemplate>,
+  pdfBuffer: Buffer | null
+): Promise<{
+  emailStatus: 'sent' | 'template_ready' | 'failed';
+  emailNote: string;
+  provider: 'resend' | 'smtp' | 'preview';
+}> {
+  const resendKey = process.env.RESEND_API_KEY?.trim();
+  const resendFrom =
+    process.env.RESEND_FROM_EMAIL?.trim() || 'Venture Zone UAE <info@venturezoneuae.com>';
+
+  if (resendKey) {
+    try {
+      const attachments = pdfBuffer
+        ? [
+            {
+              filename: template.attachmentName,
+              content: pdfBuffer.toString('base64'),
+            },
+          ]
+        : [];
+
+      const emailRes = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${resendKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          from: resendFrom,
+          to: [template.toEmail],
+          reply_to: 'info@venturezoneuae.com',
+          subject: template.subject,
+          html: template.html,
+          text: template.text,
+          attachments,
+        }),
+      });
+
+      if (!emailRes.ok) {
+        const errText = await emailRes.text();
+        return {
+          emailStatus: 'failed',
+          emailNote: `Email delivery error (${emailRes.status}): ${errText.slice(0, 160)}`,
+          provider: 'resend',
+        };
+      }
+
+      return {
+        emailStatus: 'sent',
+        emailNote: `Confirmation email with attached ${template.attachmentName} sent instantly to ${template.toEmail}.`,
+        provider: 'resend',
+      };
+    } catch (err) {
+      const errMsg = err instanceof Error ? err.message : 'Unable to reach Resend API';
+      return {
+        emailStatus: 'failed',
+        emailNote: errMsg.slice(0, 180),
+        provider: 'resend',
+      };
+    }
+  }
+
+  const smtpHost = process.env.SMTP_HOST?.trim();
+  const smtpUser = process.env.SMTP_USER?.trim();
+  const smtpPass = process.env.SMTP_PASS?.trim();
+  const smtpPort = Number(process.env.SMTP_PORT || 465);
+  const smtpSecure =
+    process.env.SMTP_SECURE !== undefined
+      ? process.env.SMTP_SECURE.toLowerCase() === 'true'
+      : smtpPort === 465;
+  const smtpFrom =
+    process.env.SMTP_FROM?.trim() || `Venture Zone UAE <${smtpUser || 'info@venturezoneuae.com'}>`;
+
+  if (smtpHost && smtpUser && smtpPass) {
+    try {
+      const nodemailerMod = await import('nodemailer').catch(() => null);
+      if (!nodemailerMod) {
+        return {
+          emailStatus: 'failed',
+          emailNote: 'SMTP package (nodemailer) is not installed. Run npm install or configure RESEND_API_KEY.',
+          provider: 'smtp',
+        };
+      }
+      const nodemailer = nodemailerMod.default ?? nodemailerMod;
+      const transporter = nodemailer.createTransport({
+        host: smtpHost,
+        port: smtpPort,
+        secure: smtpSecure,
+        auth: {
+          user: smtpUser,
+          pass: smtpPass,
+        },
+      });
+
+      await transporter.sendMail({
+        from: smtpFrom,
+        to: `${template.recipientName} <${template.toEmail}>`,
+        replyTo: 'info@venturezoneuae.com',
+        subject: template.subject,
+        text: template.text,
+        html: template.html,
+        attachments: pdfBuffer
+          ? [
+              {
+                filename: template.attachmentName,
+                content: pdfBuffer,
+                contentType: 'application/pdf',
+              },
+            ]
+          : [],
+      });
+
+      return {
+        emailStatus: 'sent',
+        emailNote: `Confirmation email with attached ${template.attachmentName} sent instantly to ${template.toEmail}.`,
+        provider: 'smtp',
+      };
+    } catch (err) {
+      const errMsg = err instanceof Error ? err.message : 'SMTP delivery failed';
+      return {
+        emailStatus: 'failed',
+        emailNote: errMsg.slice(0, 180),
+        provider: 'smtp',
+      };
+    }
+  }
+
+  return {
+    emailStatus: 'template_ready',
+    emailNote:
+      'Your personalized confirmation email & Company Profile PDF are ready below (configure RESEND_API_KEY or SMTP_* secrets for live inbox dispatch).',
+    provider: 'preview',
+  };
+}
+
+async function handleLeadEmailSubmission(req: express.Request, res: express.Response, defaultFormName: string) {
+  const body = req.body as Partial<ProposalEmailInput> & {
+    inquiryId?: string;
+    trackingCode?: string;
+    leadChannel?: string;
+    isGoogleAds?: boolean;
+    gclid?: string;
+    utmSource?: string;
+    utmMedium?: string;
+    utmCampaign?: string;
+    utmTerm?: string;
+  };
+
   const fullName = String(body?.fullName || '').trim();
   const email = String(body?.email || '').trim();
   const countryCode = String(body?.countryCode || '+971').trim();
   const whatsappNumber = String(body?.whatsappNumber || '').trim();
   const jurisdiction = String(body?.jurisdiction || 'All UAE Free Zones').trim();
-  const serviceInterest = String(body?.serviceInterest || 'Company Formation').trim();
+  const serviceInterest = String(
+    body?.serviceInterest || body?.packageName || 'UAE Company Formation'
+  ).trim();
+  const formName = String(body?.formName || defaultFormName).trim().slice(0, 40);
+  const leadRef = String(body?.leadRef || body?.trackingCode || body?.inquiryId || '').trim();
   const message = typeof body?.message === 'string' ? body.message : '';
 
   if (fullName.length < 2 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
@@ -566,107 +975,99 @@ app.post('/api/contact/send-proposal', async (req, res) => {
     return;
   }
 
-  const template = buildProposalEmailTemplate({
+  const isGoogleAds = Boolean(body?.isGoogleAds);
+  const leadChannel =
+    typeof body?.leadChannel === 'string' && body.leadChannel.trim()
+      ? body.leadChannel.trim().slice(0, 80)
+      : isGoogleAds
+        ? 'Google Ads'
+        : 'Organic / Direct';
+
+  const resolvedTotal = Math.max(
+    0,
+    Math.min(1000000, Number(body?.breakdown?.totalAed || body?.estimatedTotalAed || 0))
+  );
+
+  if (
+    leadRef &&
+    ['cost_calculator', 'contact_proposal', 'consultation_desk', 'zoya_callback'].includes(formName)
+  ) {
+    recordServerKeyEvent({
+      eventName: 'lead_form_submitted',
+      ga4EventName: 'generate_lead',
+      formName,
+      leadRef: leadRef.slice(0, 128),
+      leadChannel,
+      isGoogleAds,
+      gclid: typeof body?.gclid === 'string' ? body.gclid.slice(0, 200) : undefined,
+      utmSource: typeof body?.utmSource === 'string' ? body.utmSource.slice(0, 120) : undefined,
+      utmMedium: typeof body?.utmMedium === 'string' ? body.utmMedium.slice(0, 120) : undefined,
+      utmCampaign: typeof body?.utmCampaign === 'string' ? body.utmCampaign.slice(0, 160) : undefined,
+      utmTerm: typeof body?.utmTerm === 'string' ? body.utmTerm.slice(0, 160) : undefined,
+      jurisdiction,
+      estimatedValueAed: resolvedTotal,
+    });
+  }
+
+  const template = buildConfirmationEmailTemplate({
+    formName,
+    leadRef,
     fullName,
     email,
     countryCode,
     whatsappNumber,
     jurisdiction,
+    authority: typeof body?.authority === 'string' ? body.authority : undefined,
+    businessActivity: typeof body?.businessActivity === 'string' ? body.businessActivity : undefined,
     serviceInterest,
+    visaCount: typeof body?.visaCount === 'number' ? body.visaCount : undefined,
+    packageName: typeof body?.packageName === 'string' ? body.packageName : undefined,
+    estimatedTotalAed: resolvedTotal,
+    breakdown: body?.breakdown,
+    zeroVisaPriceAed: typeof body?.zeroVisaPriceAed === 'number' ? body.zeroVisaPriceAed : undefined,
+    oneVisaPriceAed: typeof body?.oneVisaPriceAed === 'number' ? body.oneVisaPriceAed : undefined,
+    mainlandPriceAed: typeof body?.mainlandPriceAed === 'number' ? body.mainlandPriceAed : undefined,
     message,
   });
 
   const pdfBuffer = resolveCompanyProfilePdfBuffer();
-  const resendKey = process.env.RESEND_API_KEY?.trim();
-  const fromEmail = process.env.RESEND_FROM_EMAIL?.trim() || 'Venture Zone UAE <info@venturezoneuae.com>';
+  const dispatch = await dispatchConfirmationEmail(template, pdfBuffer);
 
-  if (!resendKey) {
-    res.json({
-      emailStatus: 'template_ready',
-      emailNote: 'Personalized proposal email & PDF template prepared for advisor dispatch.',
-      template: {
-        subject: template.subject,
-        toEmail: template.toEmail,
-        recipientName: template.recipientName,
-        bodyText: template.text,
-        attachmentName: template.attachmentName,
-        pdfAvailable: Boolean(pdfBuffer),
-      },
-    });
-    return;
-  }
+  console.info(
+    JSON.stringify({
+      type: 'EMAIL_DISPATCH',
+      formName,
+      leadRef: leadRef || null,
+      emailStatus: dispatch.emailStatus,
+      provider: dispatch.provider,
+    })
+  );
 
-  try {
-    const attachments = pdfBuffer
-      ? [
-          {
-            filename: 'venturezoneuae-company-profile.pdf',
-            content: pdfBuffer.toString('base64'),
-          },
-        ]
-      : [];
+  const statusCode = dispatch.emailStatus === 'failed' ? 502 : 200;
+  res.status(statusCode).json({
+    emailStatus: dispatch.emailStatus,
+    emailNote: dispatch.emailNote,
+    provider: dispatch.provider,
+    keyEventName: 'lead_form_submitted',
+    leadChannel,
+    isGoogleAds,
+    template: {
+      subject: template.subject,
+      toEmail: template.toEmail,
+      recipientName: template.recipientName,
+      bodyText: template.text,
+      attachmentName: template.attachmentName,
+      pdfAvailable: Boolean(pdfBuffer),
+    },
+  });
+}
 
-    const emailRes = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${resendKey}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        from: fromEmail,
-        to: [template.toEmail],
-        reply_to: 'info@venturezoneuae.com',
-        subject: template.subject,
-        html: template.html,
-        text: template.text,
-        attachments,
-      }),
-    });
+app.post('/api/leads/send-confirmation-email', async (req, res) => {
+  await handleLeadEmailSubmission(req, res, 'cost_calculator');
+});
 
-    if (!emailRes.ok) {
-      const errText = await emailRes.text();
-      res.status(502).json({
-        emailStatus: 'failed',
-        emailNote: `Email provider error (${emailRes.status}): ${errText.slice(0, 180)}`,
-        template: {
-          subject: template.subject,
-          toEmail: template.toEmail,
-          recipientName: template.recipientName,
-          bodyText: template.text,
-          attachmentName: template.attachmentName,
-          pdfAvailable: Boolean(pdfBuffer),
-        },
-      });
-      return;
-    }
-
-    res.json({
-      emailStatus: 'sent',
-      emailNote: `Proposal email with attached ${template.attachmentName} sent to ${template.toEmail}.`,
-      template: {
-        subject: template.subject,
-        toEmail: template.toEmail,
-        recipientName: template.recipientName,
-        bodyText: template.text,
-        attachmentName: template.attachmentName,
-        pdfAvailable: Boolean(pdfBuffer),
-      },
-    });
-  } catch (err) {
-    const errMsg = err instanceof Error ? err.message : 'Unable to send proposal email';
-    res.status(502).json({
-      emailStatus: 'failed',
-      emailNote: errMsg.slice(0, 220),
-      template: {
-        subject: template.subject,
-        toEmail: template.toEmail,
-        recipientName: template.recipientName,
-        bodyText: template.text,
-        attachmentName: template.attachmentName,
-        pdfAvailable: Boolean(pdfBuffer),
-      },
-    });
-  }
+app.post('/api/contact/send-proposal', async (req, res) => {
+  await handleLeadEmailSubmission(req, res, 'contact_proposal');
 });
 
 app.post('/api/contact/proposal-eml', (req, res) => {
@@ -676,7 +1077,9 @@ app.post('/api/contact/proposal-eml', (req, res) => {
   const countryCode = String(body?.countryCode || '+971').trim();
   const whatsappNumber = String(body?.whatsappNumber || '').trim();
   const jurisdiction = String(body?.jurisdiction || 'All UAE Free Zones').trim();
-  const serviceInterest = String(body?.serviceInterest || 'Company Formation').trim();
+  const serviceInterest = String(
+    body?.serviceInterest || body?.packageName || 'UAE Company Formation'
+  ).trim();
   const message = typeof body?.message === 'string' ? body.message : '';
 
   if (fullName.length < 2 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
@@ -684,13 +1087,20 @@ app.post('/api/contact/proposal-eml', (req, res) => {
     return;
   }
 
-  const template = buildProposalEmailTemplate({
+  const template = buildConfirmationEmailTemplate({
+    leadRef: typeof body?.leadRef === 'string' ? body.leadRef : undefined,
     fullName,
     email,
     countryCode,
     whatsappNumber,
     jurisdiction,
+    authority: typeof body?.authority === 'string' ? body.authority : undefined,
+    businessActivity: typeof body?.businessActivity === 'string' ? body.businessActivity : undefined,
     serviceInterest,
+    visaCount: typeof body?.visaCount === 'number' ? body.visaCount : undefined,
+    packageName: typeof body?.packageName === 'string' ? body.packageName : undefined,
+    estimatedTotalAed: typeof body?.estimatedTotalAed === 'number' ? body.estimatedTotalAed : undefined,
+    breakdown: body?.breakdown,
     message,
   });
 
@@ -742,7 +1152,7 @@ app.post('/api/contact/proposal-eml', (req, res) => {
   res.setHeader('Content-Type', 'message/rfc822');
   res.setHeader(
     'Content-Disposition',
-    'attachment; filename="venturezoneuae-proposal-email.eml"'
+    'attachment; filename="venturezoneuae-confirmation-email.eml"'
   );
   res.setHeader('Cache-Control', 'no-store');
   res.status(200).send(emlContent);

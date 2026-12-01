@@ -12,6 +12,7 @@ import {
   serverTimestamp,
   setDoc,
   updateDoc,
+  where,
   writeBatch,
 } from 'firebase/firestore';
 import {
@@ -46,6 +47,7 @@ import type {
   FormationOrder,
   InventoryAlert,
   InventoryItem,
+  LeadKeyEvent,
   NavMenuItem,
   ReportExport,
 } from '../types/domain';
@@ -68,6 +70,7 @@ export function AdminDashboard({ user, onViewSite }: AdminDashboardProps) {
 
   const [orders, setOrders] = useState<FormationOrder[]>([]);
   const [contactInquiries, setContactInquiries] = useState<ContactInquiry[]>([]);
+  const [leadEvents, setLeadEvents] = useState<LeadKeyEvent[]>([]);
   const [inventory, setInventory] = useState<InventoryItem[]>([]);
   const [alerts, setAlerts] = useState<InventoryAlert[]>([]);
   const [blogPosts, setBlogPosts] = useState<BlogPost[]>([]);
@@ -105,10 +108,10 @@ export function AdminDashboard({ user, onViewSite }: AdminDashboardProps) {
         }
 
         const [invSnap, cmsSnap, blogSnap, navSnap] = await Promise.all([
-          getDocs(query(collection(db, 'inventory'), limit(1))),
+          getDocs(query(collection(db, 'inventory'), where('maxCapacity', '>=', 1), limit(1))),
           getDocs(query(collection(db, 'cmsLanding'), limit(1))),
           getDocs(query(collection(db, 'blogPosts'), limit(1))),
-          getDocs(query(collection(db, 'navMenuItems'), limit(1))),
+          getDocs(query(collection(db, 'navMenuItems'), where('order', '>=', 0), limit(1))),
         ]);
 
         const batch = writeBatch(db);
@@ -186,7 +189,9 @@ export function AdminDashboard({ user, onViewSite }: AdminDashboardProps) {
           }
           hasWrites = true;
         } else {
-          const allInv = await getDocs(collection(db, 'inventory'));
+          const allInv = await getDocs(
+            query(collection(db, 'inventory'), where('maxCapacity', '>=', 1))
+          );
           const legacyPriceMap: Record<string, { oldPrices: number[]; newPrice: number; newName?: string }> = {
             inv_meydan_zero: {
               oldPrices: [12500, 11500, 5000],
@@ -273,7 +278,7 @@ export function AdminDashboard({ user, onViewSite }: AdminDashboardProps) {
       const msg = err instanceof Error ? err.message : String(err);
       if (msg.toLowerCase().includes('permission')) {
         setAdminPermissionError(
-          `Firestore denied admin access on "${path}" for ${user.email || 'current user'} (verified: ${user.emailVerified}). Ensure rules are deployed to database "${db.app.options.projectId}".`
+          `Firestore denied admin access on "${path}" for ${user.email || 'current user'} (verified: ${user.emailVerified}). Details: ${msg}`
         );
       }
       try {
@@ -286,7 +291,6 @@ export function AdminDashboard({ user, onViewSite }: AdminDashboardProps) {
     const unsubOrders = onSnapshot(
       query(collection(db, 'orders'), orderBy('createdAt', 'desc')),
       (snap) => {
-        setAdminPermissionError('');
         setOrders(
           snap.docs.map((d) => ({
             id: d.id,
@@ -298,7 +302,7 @@ export function AdminDashboard({ user, onViewSite }: AdminDashboardProps) {
     );
 
     const unsubInventory = onSnapshot(
-      collection(db, 'inventory'),
+      query(collection(db, 'inventory'), where('maxCapacity', '>=', 1)),
       (snap) => {
         setInventory(snap.docs.map((d) => d.data() as InventoryItem));
       },
@@ -368,14 +372,14 @@ export function AdminDashboard({ user, onViewSite }: AdminDashboardProps) {
     );
 
     const unsubNavMenu = onSnapshot(
-      collection(db, 'navMenuItems'),
+      query(collection(db, 'navMenuItems'), where('order', '>=', 0)),
       (snap) => {
         const loaded = snap.docs
           .map((d) => d.data() as NavMenuItem)
           .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
         setNavMenuItems(loaded);
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'navMenuItems')
+      (err) => reportListenerError(err, OperationType.LIST, 'navMenuItems')
     );
 
     const unsubBlogs = onSnapshot(
@@ -417,6 +421,19 @@ export function AdminDashboard({ user, onViewSite }: AdminDashboardProps) {
       (err) => reportListenerError(err, OperationType.LIST, 'contactInquiries')
     );
 
+    const unsubLeadEvents = onSnapshot(
+      query(collection(db, 'leadEvents'), orderBy('createdAt', 'desc'), limit(100)),
+      (snap) => {
+        setLeadEvents(
+          snap.docs.map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<LeadKeyEvent, 'id'>),
+          }))
+        );
+      },
+      (err) => reportListenerError(err, OperationType.LIST, 'leadEvents')
+    );
+
     return () => {
       unsubOrders();
       unsubInventory();
@@ -426,6 +443,7 @@ export function AdminDashboard({ user, onViewSite }: AdminDashboardProps) {
       unsubBlogs();
       unsubExports();
       unsubContacts();
+      unsubLeadEvents();
     };
   }, [user.email, user.emailVerified]);
 
@@ -448,6 +466,14 @@ export function AdminDashboard({ user, onViewSite }: AdminDashboardProps) {
           packageName: order.packageName,
           estimatedTotalAed: order.estimatedTotalAed,
           source: order.source || 'Admin Manual Sync',
+          leadChannel: order.leadChannel,
+          isGoogleAds: order.isGoogleAds,
+          gclid: order.gclid,
+          utmSource: order.utmSource,
+          utmMedium: order.utmMedium,
+          utmCampaign: order.utmCampaign,
+          utmTerm: order.utmTerm,
+          keyEventName: order.keyEventName,
         }),
       });
       const parsed = await safeReadJson<{
@@ -731,7 +757,12 @@ export function AdminDashboard({ user, onViewSite }: AdminDashboardProps) {
           )}
 
           {activeTab === 'analytics' && (
-            <AdminAnalyticsTab orders={orders} inventory={inventory} />
+            <AdminAnalyticsTab
+              orders={orders}
+              inventory={inventory}
+              leadEvents={leadEvents}
+              inquiries={contactInquiries}
+            />
           )}
 
           {activeTab === 'orders' && (

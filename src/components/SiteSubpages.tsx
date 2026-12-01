@@ -19,11 +19,22 @@ import {
 } from '../data/defaults';
 import { OperationType, db, handleFirestoreError } from '../lib/firebase';
 import { safeReadJson } from '../lib/safeJson';
+import {
+  appendLeadKeyEventToBatch,
+  buildFirestoreAttributionFields,
+  buildOrderSourceLabel,
+  getLeadAttribution,
+  notifyBackendKeyEvent,
+  pushFormSubmissionToDataLayer,
+} from '../lib/tracking';
 import type {
   BlogPost,
   CmsLandingConfig,
+  ContactEmailStatus,
   JurisdictionType,
+  LeadEmailTemplateSummary,
   NavMenuItem,
+  ThankYouSubmissionData,
 } from '../types/domain';
 import bankingSuiteImg from '../assets/images/dubai_banking_suite_1794581931541.jpg';
 import difcArchImg from '../assets/images/difc_spatial_arch_1794581930099.jpg';
@@ -537,6 +548,7 @@ interface GuidesContactPageProps {
   blogPosts: BlogPost[];
   onOpenArticle: (post: BlogPost) => void;
   onQuoteCreated: (trackingCode: string) => void;
+  onLeadSubmitted?: (data: ThankYouSubmissionData) => void;
 }
 
 export function GuidesContactPage({
@@ -544,6 +556,7 @@ export function GuidesContactPage({
   blogPosts,
   onOpenArticle,
   onQuoteCreated,
+  onLeadSubmitted,
 }: GuidesContactPageProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [name, setName] = useState('');
@@ -568,9 +581,15 @@ export function GuidesContactPage({
   async function handleConsultationSubmit(e: React.FormEvent) {
     e.preventDefault();
     setErrorMsg('');
+    const trimmedName = name.trim();
+    const trimmedEmail = email.trim();
     const cleanedPhone = phone.replace(/[^\d]/g, '');
-    if (name.trim().length < 2 || cleanedPhone.length < 6) {
+    if (trimmedName.length < 2 || cleanedPhone.length < 6) {
       setErrorMsg('Please enter your name and valid WhatsApp phone number.');
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      setErrorMsg('Please enter a valid email address so we can send your confirmation & PDF.');
       return;
     }
 
@@ -581,6 +600,10 @@ export function GuidesContactPage({
       .toUpperCase()}`;
     const orderId = `ord_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
     const estimatedTotalAed = jurisdiction === 'Mainland' ? 10999 : 10500;
+    const packageName = jurisdiction === 'Mainland' ? 'Mainland LLC' : '1-Visa All-Inclusive';
+    const attribution = getLeadAttribution();
+    const sourceLabel = buildOrderSourceLabel('Website Consultation Desk', attribution);
+    const attributionFields = buildFirestoreAttributionFields(attribution);
 
     let pipedriveSyncStatus: 'pending' | 'synced' | 'pending_config' | 'failed' = 'pending';
     let pipedriveDealId: string | undefined;
@@ -592,10 +615,10 @@ export function GuidesContactPage({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           trackingCode,
-          fullName: name.trim(),
+          fullName: trimmedName,
           countryCode,
           whatsappNumber: cleanedPhone,
-          email: email.trim() || undefined,
+          email: trimmedEmail,
           jurisdiction,
           authority:
             jurisdiction === 'Mainland'
@@ -603,9 +626,10 @@ export function GuidesContactPage({
               : 'All UAE Free Zone Authorities',
           businessActivity: 'Advisory Consultation Inquiry',
           visaCount: 1,
-          packageName: jurisdiction === 'Mainland' ? 'Mainland LLC' : '1-Visa All-Inclusive',
+          packageName,
           estimatedTotalAed,
-          source: 'Website Consultation Desk',
+          source: sourceLabel,
+          ...attributionFields,
         }),
       });
       const parsed = await safeReadJson<{
@@ -626,10 +650,10 @@ export function GuidesContactPage({
     const batch = writeBatch(db);
     batch.set(doc(db, 'orders', orderId), {
       trackingCode,
-      fullName: name.trim().slice(0, 120),
+      fullName: trimmedName.slice(0, 120),
       countryCode,
       whatsappNumber: cleanedPhone,
-      ...(email.trim() ? { email: email.trim().slice(0, 200) } : {}),
+      email: trimmedEmail.slice(0, 200),
       jurisdiction,
       authority:
         jurisdiction === 'Mainland'
@@ -638,11 +662,12 @@ export function GuidesContactPage({
       businessActivity: 'Advisory Consultation Inquiry',
       visaCount: 1,
       packageId: jurisdiction === 'Mainland' ? 'mainland-llc' : 'one-visa',
-      packageName: jurisdiction === 'Mainland' ? 'Mainland LLC' : '1-Visa All-Inclusive',
+      packageName,
       estimatedTotalAed,
       status: 'New Lead',
       currentStep: 1,
-      source: 'Website Consultation Desk',
+      source: sourceLabel,
+      ...attributionFields,
       pipedriveSyncStatus,
       ...(pipedriveDealId ? { pipedriveDealId } : {}),
       ...(pipedrivePersonId ? { pipedrivePersonId } : {}),
@@ -656,7 +681,7 @@ export function GuidesContactPage({
         jurisdiction === 'Mainland'
           ? 'Dubai Economy & Tourism (DET)'
           : 'All UAE Free Zone Authorities',
-      packageName: jurisdiction === 'Mainland' ? 'Mainland LLC' : '1-Visa All-Inclusive',
+      packageName,
       visaCount: 1,
       estimatedTotalAed,
       status: 'New Lead',
@@ -665,10 +690,111 @@ export function GuidesContactPage({
       updatedAt: serverTimestamp(),
     });
 
+    appendLeadKeyEventToBatch(batch, {
+      formName: 'consultation_desk',
+      leadRef: trackingCode,
+      jurisdiction,
+      estimatedValueAed: estimatedTotalAed,
+      attribution,
+    });
+
     try {
       await batch.commit();
+
+      let emailStatus: ContactEmailStatus = 'template_ready';
+      let emailNote = 'Your consultation confirmation email & Company Profile PDF are ready.';
+      let emailProvider: string | undefined;
+      let emailTemplate: LeadEmailTemplateSummary | undefined;
+
+      try {
+        const emailRes = await fetch('/api/leads/send-confirmation-email', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            formName: 'consultation_desk',
+            leadRef: trackingCode,
+            trackingCode,
+            fullName: trimmedName,
+            email: trimmedEmail,
+            countryCode,
+            whatsappNumber: cleanedPhone,
+            jurisdiction,
+            authority:
+              jurisdiction === 'Mainland'
+                ? 'Dubai Economy & Tourism (DET)'
+                : 'All UAE Free Zone Authorities',
+            businessActivity: 'Advisory Consultation Inquiry',
+            visaCount: 1,
+            packageName,
+            estimatedTotalAed,
+            ...attributionFields,
+          }),
+        });
+        const parsedEmail = await safeReadJson<{
+          emailStatus?: ContactEmailStatus;
+          emailNote?: string;
+          provider?: string;
+          template?: LeadEmailTemplateSummary;
+        }>(emailRes);
+        if (parsedEmail.data?.emailStatus) {
+          emailStatus = parsedEmail.data.emailStatus;
+        }
+        if (parsedEmail.data?.emailNote) {
+          emailNote = parsedEmail.data.emailNote;
+        }
+        if (parsedEmail.data?.provider) {
+          emailProvider = parsedEmail.data.provider;
+        }
+        if (parsedEmail.data?.template) {
+          emailTemplate = parsedEmail.data.template;
+        }
+      } catch {
+        notifyBackendKeyEvent({
+          formName: 'consultation_desk',
+          leadRef: trackingCode,
+          jurisdiction,
+          packageName,
+          estimatedValueAed: estimatedTotalAed,
+          attribution,
+        });
+      }
+
+      pushFormSubmissionToDataLayer({
+        formName: 'consultation_desk',
+        formLabel: 'Online Consultation Desk Form',
+        leadRef: trackingCode,
+        jurisdiction,
+        packageName,
+        valueAed: estimatedTotalAed,
+        attribution,
+      });
+
       setSubmittedRef(trackingCode);
       onQuoteCreated(trackingCode);
+      onLeadSubmitted?.({
+        formName: 'consultation_desk',
+        formTitle: 'Online Consultation Booking',
+        leadRef: trackingCode,
+        trackingCode,
+        fullName: trimmedName,
+        email: trimmedEmail,
+        countryCode,
+        whatsappNumber: cleanedPhone,
+        jurisdiction,
+        authority:
+          jurisdiction === 'Mainland'
+            ? 'Dubai Economy & Tourism (DET)'
+            : 'All UAE Free Zone Authorities',
+        businessActivity: 'Advisory Consultation Inquiry',
+        visaCount: 1,
+        packageName,
+        estimatedTotalAed,
+        emailStatus,
+        emailNote,
+        emailProvider,
+        emailTemplate,
+        submittedAt: new Date().toISOString(),
+      });
       setName('');
       setPhone('');
       setEmail('');
@@ -844,10 +970,11 @@ export function GuidesContactPage({
 
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-[#1E293B]">
-                    Work Email (Optional)
+                    Email Address (Instant Confirmation &amp; PDF)
                   </label>
                   <input
                     type="email"
+                    required
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="founder@company.com"

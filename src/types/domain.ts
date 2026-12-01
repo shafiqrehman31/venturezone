@@ -29,6 +29,14 @@ export interface FormationOrder {
   status: OrderWorkflowStatus;
   currentStep: number;
   source?: string;
+  leadChannel?: string;
+  isGoogleAds?: boolean;
+  gclid?: string;
+  utmSource?: string;
+  utmMedium?: string;
+  utmCampaign?: string;
+  utmTerm?: string;
+  keyEventName?: string;
   pipedriveSyncStatus: PipedriveSyncStatus;
   pipedriveDealId?: string;
   pipedrivePersonId?: string;
@@ -220,7 +228,76 @@ export interface ContactInquiry {
   emailStatus: ContactEmailStatus;
   emailSubject?: string;
   emailNote?: string;
+  leadChannel?: string;
+  isGoogleAds?: boolean;
+  gclid?: string;
+  utmSource?: string;
+  utmMedium?: string;
+  utmCampaign?: string;
+  utmTerm?: string;
+  keyEventName?: string;
   createdAt?: Timestamp | null;
   updatedAt?: Timestamp | null;
 }
+
+export type LeadFormName =
+  | 'cost_calculator'
+  | 'contact_proposal'
+  | 'consultation_desk'
+  | 'zoya_callback';
+
+export interface LeadKeyEvent {
+  id: string;
+  eventName: 'lead_form_submitted';
+  ga4EventName: 'generate_lead';
+  formName: LeadFormName;
+  leadRef: string;
+  leadChannel: string;
+  isGoogleAds: boolean;
+  gclid?: string;
+  utmSource?: string;
+  utmMedium?: string;
+  utmCampaign?: string;
+  utmTerm?: string;
+  landingPath?: string;
+  jurisdiction?: string;
+  estimatedValueAed: number;
+  createdAt?: Timestamp | null;
+}
+
+export interface LeadEmailTemplateSummary {
+  subject: string;
+  toEmail: string;
+  recipientName: string;
+  bodyText: string;
+  attachmentName: string;
+  pdfAvailable?: boolean;
+}
+
+export interface ThankYouSubmissionData {
+  formName: LeadFormName;
+  formTitle: string;
+  leadRef: string;
+  trackingCode?: string;
+  fullName: string;
+  email: string;
+  countryCode: string;
+  whatsappNumber: string;
+  jurisdiction: string;
+  authority?: string;
+  businessActivity?: string;
+  serviceInterest?: string;
+  visaCount?: number;
+  packageName?: string;
+  estimatedTotalAed: number;
+  breakdown?: CostBreakdown;
+  message?: string;
+  pipedriveNote?: string;
+  emailStatus: ContactEmailStatus;
+  emailNote: string;
+  emailProvider?: string;
+  emailTemplate?: LeadEmailTemplateSummary;
+  submittedAt: string;
+}
+
 

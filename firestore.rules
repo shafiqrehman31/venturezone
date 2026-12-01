@@ -73,7 +73,9 @@ service cloud.firestore {
           'trackingCode', 'fullName', 'countryCode', 'whatsappNumber', 'email',
           'jurisdiction', 'authority', 'businessActivity', 'visaCount',
           'packageId', 'packageName', 'estimatedTotalAed', 'status',
-          'currentStep', 'source', 'pipedriveSyncStatus', 'pipedriveDealId',
+          'currentStep', 'source', 'leadChannel', 'isGoogleAds', 'gclid',
+          'utmSource', 'utmMedium', 'utmCampaign', 'utmTerm', 'keyEventName',
+          'pipedriveSyncStatus', 'pipedriveDealId',
           'pipedrivePersonId', 'pipedriveError', 'notes', 'createdAt', 'updatedAt'
         ])
         && data.trackingCode is string
@@ -96,6 +98,14 @@ service cloud.firestore {
         ]
         && data.currentStep is number && data.currentStep >= 1 && data.currentStep <= 6
         && (!('source' in data) || (data.source is string && data.source.size() <= 64))
+        && (!('leadChannel' in data) || (data.leadChannel is string && data.leadChannel.size() <= 80))
+        && (!('isGoogleAds' in data) || data.isGoogleAds is bool)
+        && (!('gclid' in data) || (data.gclid is string && data.gclid.size() <= 200))
+        && (!('utmSource' in data) || (data.utmSource is string && data.utmSource.size() <= 120))
+        && (!('utmMedium' in data) || (data.utmMedium is string && data.utmMedium.size() <= 120))
+        && (!('utmCampaign' in data) || (data.utmCampaign is string && data.utmCampaign.size() <= 160))
+        && (!('utmTerm' in data) || (data.utmTerm is string && data.utmTerm.size() <= 160))
+        && (!('keyEventName' in data) || (data.keyEventName is string && data.keyEventName.size() <= 64))
         && data.pipedriveSyncStatus in ['pending', 'synced', 'pending_config', 'failed']
         && (!('pipedriveDealId' in data) || (data.pipedriveDealId is string && data.pipedriveDealId.size() <= 64))
         && (!('pipedrivePersonId' in data) || (data.pipedrivePersonId is string && data.pipedrivePersonId.size() <= 64))
@@ -321,7 +331,10 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'id', 'fullName', 'email', 'countryCode', 'whatsappNumber',
           'jurisdiction', 'serviceInterest', 'message', 'status',
-          'emailStatus', 'emailSubject', 'emailNote', 'createdAt', 'updatedAt'
+          'emailStatus', 'emailSubject', 'emailNote',
+          'leadChannel', 'isGoogleAds', 'gclid', 'utmSource', 'utmMedium',
+          'utmCampaign', 'utmTerm', 'keyEventName',
+          'createdAt', 'updatedAt'
         ])
         && isValidId(data.id)
         && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120
@@ -335,8 +348,45 @@ service cloud.firestore {
         && data.emailStatus in ['sent', 'template_ready', 'failed']
         && (!('emailSubject' in data) || (data.emailSubject is string && data.emailSubject.size() <= 200))
         && (!('emailNote' in data) || (data.emailNote is string && data.emailNote.size() <= 300))
+        && (!('leadChannel' in data) || (data.leadChannel is string && data.leadChannel.size() <= 80))
+        && (!('isGoogleAds' in data) || data.isGoogleAds is bool)
+        && (!('gclid' in data) || (data.gclid is string && data.gclid.size() <= 200))
+        && (!('utmSource' in data) || (data.utmSource is string && data.utmSource.size() <= 120))
+        && (!('utmMedium' in data) || (data.utmMedium is string && data.utmMedium.size() <= 120))
+        && (!('utmCampaign' in data) || (data.utmCampaign is string && data.utmCampaign.size() <= 160))
+        && (!('utmTerm' in data) || (data.utmTerm is string && data.utmTerm.size() <= 160))
+        && (!('keyEventName' in data) || (data.keyEventName is string && data.keyEventName.size() <= 64))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
+    }
+
+    function isValidLeadKeyEvent(data) {
+      return data.keys().hasAll([
+          'id', 'eventName', 'ga4EventName', 'formName', 'leadRef',
+          'leadChannel', 'isGoogleAds', 'estimatedValueAed', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'eventName', 'ga4EventName', 'formName', 'leadRef',
+          'leadChannel', 'isGoogleAds', 'gclid', 'utmSource', 'utmMedium',
+          'utmCampaign', 'utmTerm', 'landingPath', 'jurisdiction',
+          'estimatedValueAed', 'createdAt'
+        ])
+        && isValidId(data.id)
+        && data.eventName == 'lead_form_submitted'
+        && data.ga4EventName == 'generate_lead'
+        && data.formName in ['cost_calculator', 'contact_proposal', 'consultation_desk', 'zoya_callback']
+        && isValidId(data.leadRef)
+        && data.leadChannel is string && data.leadChannel.size() >= 2 && data.leadChannel.size() <= 80
+        && data.isGoogleAds is bool
+        && (!('gclid' in data) || (data.gclid is string && data.gclid.size() <= 200))
+        && (!('utmSource' in data) || (data.utmSource is string && data.utmSource.size() <= 120))
+        && (!('utmMedium' in data) || (data.utmMedium is string && data.utmMedium.size() <= 120))
+        && (!('utmCampaign' in data) || (data.utmCampaign is string && data.utmCampaign.size() <= 160))
+        && (!('utmTerm' in data) || (data.utmTerm is string && data.utmTerm.size() <= 160))
+        && (!('landingPath' in data) || (data.landingPath is string && data.landingPath.size() <= 200))
+        && (!('jurisdiction' in data) || (data.jurisdiction is string && data.jurisdiction.size() <= 80))
+        && data.estimatedValueAed is number && data.estimatedValueAed >= 0 && data.estimatedValueAed <= 1000000
+        && data.createdAt is timestamp;
     }
 
     // -------------------------------------------------------------------------
@@ -521,6 +571,17 @@ service cloud.firestore {
           'status', 'emailStatus', 'emailSubject', 'emailNote', 'updatedAt'
         ]);
       allow delete: if isAdmin() && isValidId(inquiryId);
+    }
+
+    match /leadEvents/{eventId} {
+      allow get: if isValidId(eventId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(eventId)
+        && isValidLeadKeyEvent(incoming())
+        && incoming().id == eventId
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(eventId);
     }
   }
 }

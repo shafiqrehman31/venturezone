@@ -13,15 +13,25 @@ import {
 import { COUNTRY_CODES, detectDefaultCountryCode } from '../data/defaults';
 import { OperationType, db, handleFirestoreError } from '../lib/firebase';
 import { safeReadJson } from '../lib/safeJson';
+import {
+  buildFirestoreAttributionFields,
+  createStandaloneLeadKeyEvent,
+  getLeadAttribution,
+  notifyBackendKeyEvent,
+  pushFormSubmissionToDataLayer,
+} from '../lib/tracking';
 import type {
   CmsLandingConfig,
   ContactEmailStatus,
   ContactJurisdiction,
+  LeadEmailTemplateSummary,
+  ThankYouSubmissionData,
 } from '../types/domain';
 
 interface ContactPageProps {
   cms: Omit<CmsLandingConfig, 'updatedAt'>;
   onStartQuote: (jurisdiction: 'Free Zone' | 'Mainland', visaCount: number) => void;
+  onLeadSubmitted?: (data: ThankYouSubmissionData) => void;
 }
 
 const SERVICE_OPTIONS = [
@@ -43,7 +53,7 @@ interface ProposalPreviewState {
   emailNote: string;
 }
 
-export function ContactPage({ cms, onStartQuote }: ContactPageProps) {
+export function ContactPage({ cms, onStartQuote, onLeadSubmitted }: ContactPageProps) {
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [countryCode, setCountryCode] = useState(() => detectDefaultCountryCode());
@@ -83,37 +93,42 @@ export function ContactPage({ cms, onStartQuote }: ContactPageProps) {
 
     setSubmitting(true);
     const inquiryId = `inq_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+    const attribution = getLeadAttribution();
+    const attributionFields = buildFirestoreAttributionFields(attribution);
 
     let emailStatus: ContactEmailStatus = 'template_ready';
     let emailSubject = `Your UAE Business Setup Proposal & Company Profile — ${jurisdiction}`;
     let emailNote = 'Proposal template prepared with attached Company Profile PDF.';
+    let emailProvider: string | undefined;
     let templateBody = '';
     let attachmentName = 'venturezoneuae-company-profile.pdf';
+    let fullTemplate: LeadEmailTemplateSummary | undefined;
 
     try {
       const emailRes = await fetch('/api/contact/send-proposal', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          inquiryId,
+          leadRef: inquiryId,
           fullName: trimmedName,
           email: trimmedEmail,
           countryCode,
           whatsappNumber: cleanedPhone,
           jurisdiction,
           serviceInterest,
+          zeroVisaPriceAed: cms.zeroVisaPriceAed,
+          oneVisaPriceAed: cms.oneVisaPriceAed,
+          mainlandPriceAed: cms.mainlandPriceAed,
           message: message.trim(),
+          ...attributionFields,
         }),
       });
       const parsedEmail = await safeReadJson<{
         emailStatus?: ContactEmailStatus;
         emailNote?: string;
-        template?: {
-          subject: string;
-          toEmail: string;
-          recipientName: string;
-          bodyText: string;
-          attachmentName: string;
-        };
+        provider?: string;
+        template?: LeadEmailTemplateSummary;
       }>(emailRes);
       const json = parsedEmail.data;
       if (json?.emailStatus) {
@@ -122,7 +137,11 @@ export function ContactPage({ cms, onStartQuote }: ContactPageProps) {
       if (json?.emailNote) {
         emailNote = json.emailNote;
       }
+      if (json?.provider) {
+        emailProvider = json.provider;
+      }
       if (json?.template) {
+        fullTemplate = json.template;
         emailSubject = json.template.subject;
         templateBody = json.template.bodyText;
         attachmentName = json.template.attachmentName;
@@ -147,11 +166,47 @@ export function ContactPage({ cms, onStartQuote }: ContactPageProps) {
         emailStatus,
         emailSubject: emailSubject.slice(0, 200),
         emailNote: emailNote.slice(0, 300),
+        ...attributionFields,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
 
-      setPreview({
+      const estValue = serviceInterest.includes('10,999')
+        ? 10999
+        : serviceInterest.includes('10,500')
+          ? 10500
+          : serviceInterest.includes('5,999')
+            ? 5999
+            : cms.zeroVisaPriceAed;
+
+      await createStandaloneLeadKeyEvent({
+        formName: 'contact_proposal',
+        leadRef: inquiryId,
+        jurisdiction,
+        estimatedValueAed: estValue,
+        attribution,
+      }).catch(() => undefined);
+
+      pushFormSubmissionToDataLayer({
+        formName: 'contact_proposal',
+        formLabel: 'Contact Us Proposal Form',
+        leadRef: inquiryId,
+        jurisdiction,
+        packageName: serviceInterest.slice(0, 100),
+        valueAed: estValue,
+        attribution,
+      });
+
+      notifyBackendKeyEvent({
+        formName: 'contact_proposal',
+        leadRef: inquiryId,
+        jurisdiction,
+        packageName: serviceInterest.slice(0, 100),
+        estimatedValueAed: estValue,
+        attribution,
+      });
+
+      const previewPayload: ProposalPreviewState = {
         inquiryId,
         toEmail: trimmedEmail,
         recipientName: trimmedName,
@@ -160,6 +215,32 @@ export function ContactPage({ cms, onStartQuote }: ContactPageProps) {
         attachmentName,
         emailStatus,
         emailNote,
+      };
+      setPreview(previewPayload);
+
+      onLeadSubmitted?.({
+        formName: 'contact_proposal',
+        formTitle: 'Custom UAE Setup Proposal Request',
+        leadRef: inquiryId,
+        fullName: trimmedName,
+        email: trimmedEmail,
+        countryCode,
+        whatsappNumber: cleanedPhone,
+        jurisdiction,
+        serviceInterest,
+        estimatedTotalAed: estValue,
+        message: message.trim() || undefined,
+        emailStatus,
+        emailNote,
+        emailProvider,
+        emailTemplate: fullTemplate || {
+          subject: emailSubject,
+          toEmail: trimmedEmail,
+          recipientName: trimmedName,
+          bodyText: templateBody,
+          attachmentName,
+        },
+        submittedAt: new Date().toISOString(),
       });
 
       setFullName('');

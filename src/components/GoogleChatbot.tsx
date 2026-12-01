@@ -15,7 +15,21 @@ import { COUNTRY_CODES, detectDefaultCountryCode } from '../data/defaults';
 import { OperationType, db, handleFirestoreError } from '../lib/firebase';
 import { buildGoogleBotFallbackReply } from '../lib/googleChatFallback';
 import { safeReadJson } from '../lib/safeJson';
-import type { CmsLandingConfig, JurisdictionType } from '../types/domain';
+import {
+  appendLeadKeyEventToBatch,
+  buildFirestoreAttributionFields,
+  buildOrderSourceLabel,
+  getLeadAttribution,
+  notifyBackendKeyEvent,
+  pushFormSubmissionToDataLayer,
+} from '../lib/tracking';
+import type {
+  CmsLandingConfig,
+  ContactEmailStatus,
+  JurisdictionType,
+  LeadEmailTemplateSummary,
+  ThankYouSubmissionData,
+} from '../types/domain';
 
 interface ChatMessage {
   id: string;
@@ -28,6 +42,7 @@ interface GoogleChatbotProps {
   cms: Omit<CmsLandingConfig, 'updatedAt'>;
   onQuoteCreated?: (trackingCode: string) => void;
   onOpenContact?: () => void;
+  onLeadSubmitted?: (data: ThankYouSubmissionData) => void;
 }
 
 function nowTimeLabel(): string {
@@ -68,6 +83,7 @@ export function GoogleChatbot({
   cms,
   onQuoteCreated,
   onOpenContact,
+  onLeadSubmitted,
 }: GoogleChatbotProps) {
   const rawSite = cms.siteName?.trim();
   const brandName = !rawSite || rawSite === 'Meridian Setup' ? 'venturezoneuae.com' : rawSite;
@@ -212,9 +228,15 @@ export function GoogleChatbot({
   async function handleLeadSubmit(e: React.FormEvent) {
     e.preventDefault();
     setLeadError('');
+    const trimmedName = leadName.trim();
+    const trimmedEmail = leadEmail.trim();
     const cleanPhone = leadPhone.replace(/[^\d]/g, '');
-    if (leadName.trim().length < 2 || cleanPhone.length < 6 || cleanPhone.length > 15) {
+    if (trimmedName.length < 2 || cleanPhone.length < 6 || cleanPhone.length > 15) {
       setLeadError('Enter your full name and a valid phone number (6-15 digits).');
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      setLeadError('Enter a valid email address so we can send your quote & PDF.');
       return;
     }
 
@@ -232,6 +254,9 @@ export function GoogleChatbot({
         : 'All UAE Free Zone Authorities';
     const packageName =
       leadJurisdiction === 'Mainland' ? 'Mainland LLC' : '1-Visa All-Inclusive';
+    const attribution = getLeadAttribution();
+    const sourceLabel = buildOrderSourceLabel('Zoya AI Chatbot', attribution);
+    const attributionFields = buildFirestoreAttributionFields(attribution);
 
     let pipedriveSyncStatus: 'pending' | 'synced' | 'pending_config' | 'failed' = 'pending';
     let pipedriveDealId: string | undefined;
@@ -243,17 +268,18 @@ export function GoogleChatbot({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           trackingCode,
-          fullName: leadName.trim(),
+          fullName: trimmedName,
           countryCode: leadCountryCode,
           whatsappNumber: cleanPhone,
-          email: leadEmail.trim() || undefined,
+          email: trimmedEmail,
           jurisdiction: leadJurisdiction,
           authority,
           businessActivity: 'Google AI Chatbot Inquiry',
           visaCount: 1,
           packageName,
           estimatedTotalAed,
-          source: 'Google AI Chatbot',
+          source: sourceLabel,
+          ...attributionFields,
         }),
       });
       const parsedSync = await safeReadJson<{
@@ -274,10 +300,10 @@ export function GoogleChatbot({
     const batch = writeBatch(db);
     batch.set(doc(db, 'orders', orderId), {
       trackingCode,
-      fullName: leadName.trim().slice(0, 120),
+      fullName: trimmedName.slice(0, 120),
       countryCode: leadCountryCode.slice(0, 8),
       whatsappNumber: cleanPhone.slice(0, 32),
-      ...(leadEmail.trim() ? { email: leadEmail.trim().slice(0, 200) } : {}),
+      email: trimmedEmail.slice(0, 200),
       jurisdiction: leadJurisdiction,
       authority,
       businessActivity: 'Google AI Chatbot Inquiry',
@@ -287,7 +313,8 @@ export function GoogleChatbot({
       estimatedTotalAed,
       status: 'New Lead',
       currentStep: 1,
-      source: 'Google AI Chatbot',
+      source: sourceLabel,
+      ...attributionFields,
       pipedriveSyncStatus,
       ...(pipedriveDealId ? { pipedriveDealId } : {}),
       ...(pipedrivePersonId ? { pipedrivePersonId } : {}),
@@ -307,9 +334,87 @@ export function GoogleChatbot({
       updatedAt: serverTimestamp(),
     });
 
+    appendLeadKeyEventToBatch(batch, {
+      formName: 'zoya_callback',
+      leadRef: trackingCode,
+      jurisdiction: leadJurisdiction,
+      estimatedValueAed: estimatedTotalAed,
+      attribution,
+    });
+
     try {
       await batch.commit();
+
+      let emailStatus: ContactEmailStatus = 'template_ready';
+      let emailNote = 'Your confirmation email & Company Profile PDF are ready.';
+      let emailProvider: string | undefined;
+      let emailTemplate: LeadEmailTemplateSummary | undefined;
+
+      try {
+        const emailRes = await fetch('/api/leads/send-confirmation-email', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            formName: 'zoya_callback',
+            leadRef: trackingCode,
+            trackingCode,
+            fullName: trimmedName,
+            email: trimmedEmail,
+            countryCode: leadCountryCode,
+            whatsappNumber: cleanPhone,
+            jurisdiction: leadJurisdiction,
+            authority,
+            businessActivity: 'Zoya AI Advisor Callback',
+            visaCount: 1,
+            packageName,
+            estimatedTotalAed,
+            zeroVisaPriceAed: cms.zeroVisaPriceAed,
+            oneVisaPriceAed: cms.oneVisaPriceAed,
+            mainlandPriceAed: cms.mainlandPriceAed,
+            ...attributionFields,
+          }),
+        });
+        const parsedEmail = await safeReadJson<{
+          emailStatus?: ContactEmailStatus;
+          emailNote?: string;
+          provider?: string;
+          template?: LeadEmailTemplateSummary;
+        }>(emailRes);
+        if (parsedEmail.data?.emailStatus) {
+          emailStatus = parsedEmail.data.emailStatus;
+        }
+        if (parsedEmail.data?.emailNote) {
+          emailNote = parsedEmail.data.emailNote;
+        }
+        if (parsedEmail.data?.provider) {
+          emailProvider = parsedEmail.data.provider;
+        }
+        if (parsedEmail.data?.template) {
+          emailTemplate = parsedEmail.data.template;
+        }
+      } catch {
+        notifyBackendKeyEvent({
+          formName: 'zoya_callback',
+          leadRef: trackingCode,
+          jurisdiction: leadJurisdiction,
+          packageName,
+          estimatedValueAed: estimatedTotalAed,
+          attribution,
+        });
+      }
+
+      pushFormSubmissionToDataLayer({
+        formName: 'zoya_callback',
+        formLabel: 'Zoya AI Advisor Callback Form',
+        leadRef: trackingCode,
+        jurisdiction: leadJurisdiction,
+        packageName,
+        valueAed: estimatedTotalAed,
+        attribution,
+      });
+
       setShowLeadCard(false);
+      setIsOpen(false);
       setLeadName('');
       setLeadPhone('');
       setLeadEmail('');
@@ -319,10 +424,31 @@ export function GoogleChatbot({
         {
           id: `lead_ok_${Date.now()}`,
           role: 'model',
-          text: `Quote locked! Reference: ${trackingCode} (${packageName} · AED ${estimatedTotalAed.toLocaleString()}). A ${brandName} advisor will reach out to you on ${leadCountryCode} ${cleanPhone} shortly.`,
+          text: `Quote locked! Reference: ${trackingCode} (${packageName} · AED ${estimatedTotalAed.toLocaleString()}). Confirmation emailed to ${trimmedEmail}.`,
           time: nowTimeLabel(),
         },
       ]);
+      onLeadSubmitted?.({
+        formName: 'zoya_callback',
+        formTitle: 'Zoya AI Advisor Callback Request',
+        leadRef: trackingCode,
+        trackingCode,
+        fullName: trimmedName,
+        email: trimmedEmail,
+        countryCode: leadCountryCode,
+        whatsappNumber: cleanPhone,
+        jurisdiction: leadJurisdiction,
+        authority,
+        businessActivity: 'Zoya AI Advisor Callback',
+        visaCount: 1,
+        packageName,
+        estimatedTotalAed,
+        emailStatus,
+        emailNote,
+        emailProvider,
+        emailTemplate,
+        submittedAt: new Date().toISOString(),
+      });
     } catch (err) {
       try {
         handleFirestoreError(err, OperationType.WRITE, `orders/${orderId}`);
@@ -544,9 +670,10 @@ export function GoogleChatbot({
 
                 <input
                   type="email"
+                  required
                   value={leadEmail}
                   onChange={(e) => setLeadEmail(e.target.value)}
-                  placeholder="Email for PDF proposal (optional)"
+                  placeholder="Email for instant confirmation & PDF"
                   className="min-h-[40px] w-full rounded-lg border border-slate-300 px-3 text-xs focus:border-[#4285F4] focus:outline-none"
                 />
 

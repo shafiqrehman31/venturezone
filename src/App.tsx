@@ -5,6 +5,7 @@ import { AdminDashboard } from './components/AdminDashboard';
 import { AdminLogin } from './components/AdminLogin';
 import { LandingPage } from './components/LandingPage';
 import { BOOTSTRAPPED_ADMIN_EMAIL, auth, db } from './lib/firebase';
+import { captureInitialAttribution } from './lib/tracking';
 
 function isAdminUrl(): boolean {
   const hash = window.location.hash.toLowerCase();
@@ -28,7 +29,12 @@ export default function App() {
   const [checkingRole, setCheckingRole] = useState(false);
 
   useEffect(() => {
+    captureInitialAttribution();
+  }, []);
+
+  useEffect(() => {
     function handleUrlChange() {
+      captureInitialAttribution();
       setRoute(isAdminUrl() ? 'admin' : 'landing');
     }
     window.addEventListener('popstate', handleUrlChange);

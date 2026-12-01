@@ -19,12 +19,27 @@ import {
 } from '../data/defaults';
 import { OperationType, db, handleFirestoreError } from '../lib/firebase';
 import { safeReadJson } from '../lib/safeJson';
-import type { CmsLandingConfig, JurisdictionType } from '../types/domain';
+import {
+  appendLeadKeyEventToBatch,
+  buildFirestoreAttributionFields,
+  buildOrderSourceLabel,
+  getLeadAttribution,
+  notifyBackendKeyEvent,
+  pushFormSubmissionToDataLayer,
+} from '../lib/tracking';
+import type {
+  CmsLandingConfig,
+  ContactEmailStatus,
+  JurisdictionType,
+  LeadEmailTemplateSummary,
+  ThankYouSubmissionData,
+} from '../types/domain';
 
 interface CostCalculatorCardProps {
   cms: Omit<CmsLandingConfig, 'updatedAt'>;
   selectedPreset?: { jurisdiction: JurisdictionType; visaCount: number; tick: number } | null;
   onQuoteCreated?: (trackingCode: string) => void;
+  onLeadSubmitted?: (data: ThankYouSubmissionData) => void;
 }
 
 function generateTrackingCode(): string {
@@ -37,6 +52,7 @@ export function CostCalculatorCard({
   cms,
   selectedPreset,
   onQuoteCreated,
+  onLeadSubmitted,
 }: CostCalculatorCardProps) {
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [jurisdiction, setJurisdiction] = useState<JurisdictionType>('Free Zone');
@@ -74,10 +90,15 @@ export function CostCalculatorCard({
     setErrorMsg('');
 
     const trimmedName = fullName.trim();
+    const trimmedEmail = email.trim();
     const cleanedPhone = whatsappNumber.replace(/[^\d]/g, '');
 
     if (trimmedName.length < 2) {
       setErrorMsg('Please enter your full name.');
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      setErrorMsg('Please enter a valid email address so we can send your quote & PDF.');
       return;
     }
     if (cleanedPhone.length < 6 || cleanedPhone.length > 15) {
@@ -88,6 +109,9 @@ export function CostCalculatorCard({
     setSubmitting(true);
     const trackingCode = generateTrackingCode();
     const orderId = `ord_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+    const attribution = getLeadAttribution();
+    const sourceLabel = buildOrderSourceLabel('Cost Calculator', attribution);
+    const attributionFields = buildFirestoreAttributionFields(attribution);
 
     let pipedriveSyncStatus: 'pending' | 'synced' | 'pending_config' | 'failed' = 'pending';
     let pipedriveDealId: string | undefined;
@@ -103,14 +127,15 @@ export function CostCalculatorCard({
           fullName: trimmedName,
           countryCode,
           whatsappNumber: cleanedPhone,
-          email: email.trim() || undefined,
+          email: trimmedEmail,
           jurisdiction,
           authority: breakdown.authority,
           businessActivity,
           visaCount,
           packageName: breakdown.packageName,
           estimatedTotalAed: breakdown.totalAed,
-          source: 'Google Ads Calculator',
+          source: sourceLabel,
+          ...attributionFields,
         }),
       });
       const parsedSync = await safeReadJson<{
@@ -154,15 +179,13 @@ export function CostCalculatorCard({
       estimatedTotalAed: breakdown.totalAed,
       status: 'New Lead',
       currentStep: 1,
-      source: 'Google Ads Calculator',
+      source: sourceLabel,
+      ...attributionFields,
+      email: trimmedEmail.slice(0, 200),
       pipedriveSyncStatus,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     };
-
-    if (email.trim()) {
-      orderPayload.email = email.trim().slice(0, 200);
-    }
     if (pipedriveDealId) {
       orderPayload.pipedriveDealId = pipedriveDealId.slice(0, 64);
     }
@@ -187,10 +210,118 @@ export function CostCalculatorCard({
       updatedAt: serverTimestamp(),
     });
 
+    appendLeadKeyEventToBatch(batch, {
+      formName: 'cost_calculator',
+      leadRef: trackingCode,
+      jurisdiction,
+      estimatedValueAed: breakdown.totalAed,
+      attribution,
+    });
+
+    let localPipedriveNote = 'Saved to your formation tracker';
+    if (pipedriveSyncStatus === 'synced' && pipedriveDealId) {
+      localPipedriveNote = `CRM Deal #${pipedriveDealId} created`;
+    } else if (pipedriveSyncStatus === 'pending_config') {
+      localPipedriveNote = 'Quote saved & queued for advisor callback';
+    }
+
     try {
       await batch.commit();
+
+      let emailStatus: ContactEmailStatus = 'template_ready';
+      let emailNote = 'Your personalized confirmation email & Company Profile PDF are ready.';
+      let emailProvider: string | undefined;
+      let emailTemplate: LeadEmailTemplateSummary | undefined;
+
+      try {
+        const emailRes = await fetch('/api/leads/send-confirmation-email', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            formName: 'cost_calculator',
+            leadRef: trackingCode,
+            trackingCode,
+            fullName: trimmedName,
+            email: trimmedEmail,
+            countryCode,
+            whatsappNumber: cleanedPhone,
+            jurisdiction,
+            authority: breakdown.authority,
+            businessActivity,
+            visaCount,
+            packageName: breakdown.packageName,
+            estimatedTotalAed: breakdown.totalAed,
+            breakdown,
+            zeroVisaPriceAed: cms.zeroVisaPriceAed,
+            oneVisaPriceAed: cms.oneVisaPriceAed,
+            mainlandPriceAed: cms.mainlandPriceAed,
+            ...attributionFields,
+          }),
+        });
+        const parsedEmail = await safeReadJson<{
+          emailStatus?: ContactEmailStatus;
+          emailNote?: string;
+          provider?: string;
+          template?: LeadEmailTemplateSummary;
+        }>(emailRes);
+        if (parsedEmail.data?.emailStatus) {
+          emailStatus = parsedEmail.data.emailStatus;
+        }
+        if (parsedEmail.data?.emailNote) {
+          emailNote = parsedEmail.data.emailNote;
+        }
+        if (parsedEmail.data?.provider) {
+          emailProvider = parsedEmail.data.provider;
+        }
+        if (parsedEmail.data?.template) {
+          emailTemplate = parsedEmail.data.template;
+        }
+      } catch {
+        notifyBackendKeyEvent({
+          formName: 'cost_calculator',
+          leadRef: trackingCode,
+          jurisdiction,
+          packageName: breakdown.packageName,
+          estimatedValueAed: breakdown.totalAed,
+          attribution,
+        });
+      }
+
+      pushFormSubmissionToDataLayer({
+        formName: 'cost_calculator',
+        formLabel: 'Instant Setup Cost Calculator',
+        leadRef: trackingCode,
+        jurisdiction,
+        packageName: breakdown.packageName,
+        valueAed: breakdown.totalAed,
+        attribution,
+      });
+
       setUnlockedTrackingCode(trackingCode);
       onQuoteCreated?.(trackingCode);
+      onLeadSubmitted?.({
+        formName: 'cost_calculator',
+        formTitle: 'Instant UAE Setup Quote',
+        leadRef: trackingCode,
+        trackingCode,
+        fullName: trimmedName,
+        email: trimmedEmail,
+        countryCode,
+        whatsappNumber: cleanedPhone,
+        jurisdiction,
+        authority: breakdown.authority,
+        businessActivity,
+        visaCount,
+        packageName: breakdown.packageName,
+        estimatedTotalAed: breakdown.totalAed,
+        breakdown,
+        pipedriveNote: localPipedriveNote,
+        emailStatus,
+        emailNote,
+        emailProvider,
+        emailTemplate,
+        submittedAt: new Date().toISOString(),
+      });
     } catch (err) {
       try {
         handleFirestoreError(err, OperationType.WRITE, `orders/${orderId}`);
@@ -484,11 +615,12 @@ export function CostCalculatorCard({
 
             <div>
               <label htmlFor="lead-email" className="mb-1 block text-xs font-semibold text-[#1E293B]">
-                Work Email (Optional — for PDF breakdown)
+                Email Address (Instant Quote &amp; PDF)
               </label>
               <input
                 id="lead-email"
                 type="email"
+                required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="founder@company.com"

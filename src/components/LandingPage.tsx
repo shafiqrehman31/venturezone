@@ -40,6 +40,12 @@ import {
   resolveReviewPortrait,
   resolveTeamPortrait,
 } from '../lib/portraitAssets';
+import {
+  getLeadAttribution,
+  loadLastThankYouSubmission,
+  pushThankYouPageViewToDataLayer,
+  saveLastThankYouSubmission,
+} from '../lib/tracking';
 import type {
   BlogPost,
   CmsLandingConfig,
@@ -47,6 +53,7 @@ import type {
   JurisdictionType,
   NavMenuItem,
   OrderStatusPublic,
+  ThankYouSubmissionData,
 } from '../types/domain';
 import { CostCalculatorCard } from './CostCalculatorCard';
 import { ContactPage } from './ContactPage';
@@ -63,14 +70,45 @@ import {
   MainlandPage,
 } from './SiteSubpages';
 import { GoogleChatbot } from './GoogleChatbot';
+import { ThankYouPage } from './ThankYouPage';
+
+const SITELINK_ANCHOR_MAP: Record<string, string> = {
+  packages: 'packages',
+  pricing: 'packages',
+  'our-process': 'our-process',
+  process: 'our-process',
+  reviews: 'reviews',
+  testimonials: 'reviews',
+  tracker: 'tracker',
+  'cost-calculator': 'cost-calculator',
+};
 
 function resolveInitialSlug(): string {
   const cleaned = window.location.pathname.replace(/^\/+|\/+$/g, '').toLowerCase();
+  if (cleaned && SITELINK_ANCHOR_MAP[cleaned]) {
+    return 'home';
+  }
   return cleaned || 'home';
+}
+
+function resolveInitialAnchor(): string | null {
+  const cleanedPath = window.location.pathname.replace(/^\/+|\/+$/g, '').toLowerCase();
+  if (cleanedPath && SITELINK_ANCHOR_MAP[cleanedPath]) {
+    return SITELINK_ANCHOR_MAP[cleanedPath];
+  }
+  const cleanedHash = window.location.hash.replace(/^#\/?/, '').toLowerCase();
+  if (cleanedHash && SITELINK_ANCHOR_MAP[cleanedHash]) {
+    return SITELINK_ANCHOR_MAP[cleanedHash];
+  }
+  return null;
 }
 
 export function LandingPage() {
   const [currentSlug, setCurrentSlug] = useState<string>(resolveInitialSlug);
+  const [pendingAnchor, setPendingAnchor] = useState<string | null>(resolveInitialAnchor);
+  const [thankYouData, setThankYouData] = useState<ThankYouSubmissionData | null>(() =>
+    loadLastThankYouSubmission()
+  );
   const [cms, setCms] = useState<Omit<CmsLandingConfig, 'updatedAt'>>(DEFAULT_CMS_LANDING);
   const [navItems, setNavItems] = useState<NavMenuItem[]>(DEFAULT_NAV_MENU_ITEMS);
   const [inventory, setInventory] = useState<Omit<InventoryItem, 'updatedAt'>[]>(DEFAULT_INVENTORY_SEED);
@@ -93,20 +131,109 @@ export function LandingPage() {
   const [trackedOrder, setTrackedOrder] = useState<OrderStatusPublic | null>(null);
   const [trackingLookupError, setTrackingLookupError] = useState('');
 
+  // Redirect Google Ads sitelink paths (/packages, /our-process, /reviews) cleanly to homepage anchors
+  // while preserving ?gclid=... and ?utm_* query parameters.
   useEffect(() => {
-    function handlePopState() {
-      setCurrentSlug(resolveInitialSlug());
+    function syncRouteFromLocation() {
+      const cleanedPath = window.location.pathname.replace(/^\/+|\/+$/g, '').toLowerCase();
+      const mappedPathAnchor = cleanedPath ? SITELINK_ANCHOR_MAP[cleanedPath] : undefined;
+      if (mappedPathAnchor) {
+        const search = window.location.search || '';
+        window.history.replaceState({}, '', `/${search}#${mappedPathAnchor}`);
+        setCurrentSlug('home');
+        setPendingAnchor(mappedPathAnchor);
+        return;
+      }
+
+      const nextSlug = resolveInitialSlug();
+      const nextAnchor = resolveInitialAnchor();
+      setCurrentSlug(nextSlug);
+      if (nextAnchor) {
+        setPendingAnchor(nextAnchor);
+      }
     }
-    window.addEventListener('popstate', handlePopState);
-    return () => window.removeEventListener('popstate', handlePopState);
+
+    syncRouteFromLocation();
+    window.addEventListener('popstate', syncRouteFromLocation);
+    window.addEventListener('hashchange', syncRouteFromLocation);
+    return () => {
+      window.removeEventListener('popstate', syncRouteFromLocation);
+      window.removeEventListener('hashchange', syncRouteFromLocation);
+    };
   }, []);
+
+  useEffect(() => {
+    if (!pendingAnchor) return;
+    const isHome = currentSlug === 'home';
+    if (!isHome) return;
+
+    const timer = window.setTimeout(() => {
+      const targetEl = document.getElementById(pendingAnchor);
+      if (targetEl) {
+        targetEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        setPendingAnchor(null);
+      }
+    }, 90);
+    return () => window.clearTimeout(timer);
+  }, [pendingAnchor, currentSlug, cms.showGoogleReviews]);
 
   function navigatePage(nextSlug: string) {
     const clean = nextSlug.replace(/^\/+|\/+$/g, '') || 'home';
-    const nextPath = clean === 'home' ? '/' : `/${clean}`;
+    const sitelinkAnchor = SITELINK_ANCHOR_MAP[clean.toLowerCase()];
+    if (sitelinkAnchor) {
+      navigateToSection(sitelinkAnchor);
+      return;
+    }
+    const search = window.location.search || '';
+    const nextPath = clean === 'home' ? `/${search}` : `/${clean}${search}`;
     window.history.pushState({}, '', nextPath);
+    setPendingAnchor(null);
     setCurrentSlug(clean);
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function navigateToSection(anchorId: string) {
+    const normalized = SITELINK_ANCHOR_MAP[anchorId.toLowerCase()] || anchorId.replace(/^#/, '');
+    const search = window.location.search || '';
+    const targetUrl = `/${search}#${normalized}`;
+
+    if (currentSlug !== 'home') {
+      window.history.pushState({}, '', targetUrl);
+      setCurrentSlug('home');
+      setPendingAnchor(normalized);
+      return;
+    }
+
+    window.history.replaceState({}, '', targetUrl);
+    const el = document.getElementById(normalized);
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      setPendingAnchor(null);
+    } else {
+      setPendingAnchor(normalized);
+    }
+  }
+
+  function handleLeadSubmitted(data: ThankYouSubmissionData) {
+    saveLastThankYouSubmission(data);
+    setThankYouData(data);
+    if (data.trackingCode) {
+      setTrackingInput(data.trackingCode);
+      setActiveTrackingCode(data.trackingCode);
+    }
+    const search = window.location.search || '';
+    window.history.pushState({}, '', `/thank-you${search}`);
+    setPendingAnchor(null);
+    setCurrentSlug('thank-you');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+
+    const attribution = getLeadAttribution();
+    pushThankYouPageViewToDataLayer({
+      formName: data.formName,
+      leadRef: data.leadRef,
+      valueAed: data.estimatedTotalAed,
+      attribution,
+    });
   }
 
   // Real-time CMS Landing sync
@@ -205,7 +332,7 @@ export function LandingPage() {
   // Real-time Header Navbar Menu & Page Contents sync
   useEffect(() => {
     const unsub = onSnapshot(
-      collection(db, 'navMenuItems'),
+      query(collection(db, 'navMenuItems'), where('order', '>=', 0)),
       (snap) => {
         if (!snap.empty) {
           const loaded = snap.docs
@@ -224,7 +351,7 @@ export function LandingPage() {
   // Real-time Inventory sync for package availability counts
   useEffect(() => {
     const unsub = onSnapshot(
-      collection(db, 'inventory'),
+      query(collection(db, 'inventory'), where('maxCapacity', '>=', 1)),
       (snap) => {
         if (!snap.empty) {
           const items = snap.docs.map((d) => d.data() as InventoryItem);
@@ -381,6 +508,7 @@ export function LandingPage() {
   const customMenuItem =
     !activeLegalSlug &&
     currentSlug !== 'home' &&
+    currentSlug !== 'thank-you' &&
     currentSlug !== 'free-zones' &&
     currentSlug !== 'mainland' &&
     currentSlug !== 'banking' &&
@@ -393,6 +521,7 @@ export function LandingPage() {
     currentSlug === 'home' ||
     (!activeLegalSlug &&
       !customMenuItem &&
+      currentSlug !== 'thank-you' &&
       currentSlug !== 'free-zones' &&
       currentSlug !== 'mainland' &&
       currentSlug !== 'banking' &&
@@ -437,9 +566,30 @@ export function LandingPage() {
         </main>
       )}
 
+      {currentSlug === 'thank-you' && (
+        <main>
+          <ThankYouPage
+            cms={cms}
+            data={thankYouData}
+            onReturnHome={() => navigatePage('home')}
+            onTrackApplication={(code) => {
+              if (code) {
+                setTrackingInput(code);
+                setActiveTrackingCode(code);
+              }
+              navigateToSection('tracker');
+            }}
+          />
+        </main>
+      )}
+
       {currentSlug === 'contact' && (
         <main>
-          <ContactPage cms={cms} onStartQuote={selectPackageAndScroll} />
+          <ContactPage
+            cms={cms}
+            onStartQuote={selectPackageAndScroll}
+            onLeadSubmitted={handleLeadSubmitted}
+          />
         </main>
       )}
 
@@ -483,6 +633,7 @@ export function LandingPage() {
               setTrackingInput(code);
               setActiveTrackingCode(code);
             }}
+            onLeadSubmitted={handleLeadSubmitted}
           />
         </main>
       )}
@@ -547,9 +698,49 @@ export function LandingPage() {
                       ))}
                     </ul>
 
+                    {/* Quick Homepage Anchor Links (Google Ads Sitelinks) */}
+                    <nav
+                      aria-label="Quick section links"
+                      className="mt-6 flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-slate-200/80 pt-4 text-xs font-bold text-[#111827]"
+                    >
+                      <a
+                        href="/#packages"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          navigateToSection('packages');
+                        }}
+                        className="inline-flex items-center gap-1 text-[#111827] underline-offset-4 transition-colors hover:text-[#ff0031] hover:underline"
+                      >
+                        <span>Packages</span>
+                        <ArrowRight className="h-3.5 w-3.5 text-[#ff0031]" />
+                      </a>
+                      <a
+                        href="/#our-process"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          navigateToSection('our-process');
+                        }}
+                        className="inline-flex items-center gap-1 text-[#111827] underline-offset-4 transition-colors hover:text-[#ff0031] hover:underline"
+                      >
+                        <span>Our Process</span>
+                        <ArrowRight className="h-3.5 w-3.5 text-[#008A72]" />
+                      </a>
+                      <a
+                        href="/#reviews"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          navigateToSection('reviews');
+                        }}
+                        className="inline-flex items-center gap-1 text-[#111827] underline-offset-4 transition-colors hover:text-[#ff0031] hover:underline"
+                      >
+                        <span>Reviews</span>
+                        <ArrowRight className="h-3.5 w-3.5 text-[#ff0031]" />
+                      </a>
+                    </nav>
+
                     {/* Linked Google / Client Rating Trust Indicator */}
                     {cms.showGoogleReviews !== false && (
-                      <div className="mt-7 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200/80 pt-5">
+                      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200/80 pt-4">
                         <div className="flex flex-wrap items-center gap-3">
                           <div className="flex items-center gap-1 text-[#ff0031]" aria-label="5 stars">
                             {[0, 1, 2, 3, 4].map((i) => (
@@ -576,7 +767,11 @@ export function LandingPage() {
                             </a>
                           ) : (
                             <a
-                              href="#reviews"
+                              href="/#reviews"
+                              onClick={(e) => {
+                                e.preventDefault();
+                                navigateToSection('reviews');
+                              }}
                               className="inline-flex items-center gap-1.5 text-sm text-slate-700 underline-offset-4 hover:text-[#ff0031] hover:underline"
                             >
                               <span className="font-mono font-bold tabular-nums text-[#111827]">
@@ -592,7 +787,11 @@ export function LandingPage() {
                           )}
                         </div>
                         <a
-                          href="#reviews"
+                          href="/#reviews"
+                          onClick={(e) => {
+                            e.preventDefault();
+                            navigateToSection('reviews');
+                          }}
                           className="text-xs font-bold text-[#008A72] hover:text-[#111827]"
                         >
                           Read Founder Reviews →
@@ -611,6 +810,7 @@ export function LandingPage() {
                       setTrackingInput(code);
                       setActiveTrackingCode(code);
                     }}
+                    onLeadSubmitted={handleLeadSubmitted}
                   />
                 </div>
               </div>
@@ -621,7 +821,8 @@ export function LandingPage() {
           <PartnerLogos />
 
           {/* Section 2: Transparent Spatial Pricing Cards & Gov vs Service Breakdown Table */}
-          <section id="pricing" className="mx-auto max-w-6xl px-4 py-14 sm:px-6 lg:px-8 lg:py-16">
+          <section id="packages" className="scroll-mt-28 mx-auto max-w-6xl px-4 py-14 sm:px-6 lg:px-8 lg:py-16">
+            <span id="pricing" className="block scroll-mt-28" aria-hidden="true" />
             <div className="mx-auto max-w-2xl text-center">
               <h2
                 className="font-display text-3xl font-extrabold tracking-tight text-[#111827] sm:text-4xl"
@@ -908,7 +1109,8 @@ export function LandingPage() {
           </section>
 
           {/* Section 4: Our Simple & Easy Process (4 Steps) + Live Order Progress Tracker */}
-          <section id="tracker" className="border-y border-slate-200/80 bg-white/60 py-14 backdrop-blur-md lg:py-16">
+          <section id="our-process" className="scroll-mt-28 border-y border-slate-200/80 bg-white/60 py-14 backdrop-blur-md lg:py-16">
+            <span id="process" className="block scroll-mt-28" aria-hidden="true" />
             <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
               <div className="mx-auto max-w-2xl text-center">
                 <h2
@@ -966,7 +1168,7 @@ export function LandingPage() {
               </div>
 
               {/* Live Application Progress Tracker */}
-              <div className="spatial-glass mt-10 rounded-2xl p-6 sm:p-8">
+              <div id="tracker" className="scroll-mt-28 spatial-glass mt-10 rounded-2xl p-6 sm:p-8">
                 <div className="flex flex-col justify-between gap-4 md:flex-row md:items-center">
                   <div>
                     <h3 className="font-display text-lg font-bold text-[#111827]">
@@ -1057,7 +1259,7 @@ export function LandingPage() {
           {cms.showGoogleReviews !== false && (
             <section
               id="reviews"
-              className="mx-auto max-w-6xl px-4 py-14 sm:px-6 lg:px-8 lg:py-16"
+              className="scroll-mt-28 mx-auto max-w-6xl px-4 py-14 sm:px-6 lg:px-8 lg:py-16"
             >
               <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
                 <div className="max-w-2xl">
@@ -1402,6 +1604,7 @@ export function LandingPage() {
         cms={cms}
         navItems={navItems}
         onNavigate={navigatePage}
+        onNavigateSection={navigateToSection}
       />
 
       {/* Sticky Mobile Bottom Action Bar */}
@@ -1423,6 +1626,7 @@ export function LandingPage() {
           setActiveTrackingCode(code);
         }}
         onOpenContact={() => navigatePage('contact')}
+        onLeadSubmitted={handleLeadSubmitted}
       />
 
       {/* Article Reader Modal */}
