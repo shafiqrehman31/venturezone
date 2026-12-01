@@ -938,6 +938,45 @@ function buildAdminLeadEmail(
   };
 }
 
+function formatSmtpDiagnostic(
+  err: unknown,
+  smtpHost: string,
+  smtpPort: number,
+  smtpUser: string
+): string {
+  const rawMsg = err instanceof Error ? err.message : 'SMTP delivery failed';
+  if (/altnames|certificate/i.test(rawMsg)) {
+    return `SSL certificate mismatch for ${smtpHost}. Copy the exact Outgoing Server hostname from cPanel -> Email Accounts -> Connect Devices into SMTP_HOST. (${rawMsg})`;
+  }
+  if (/ETIMEDOUT|ECONNREFUSED|ENOTFOUND/i.test(rawMsg)) {
+    return `Cannot connect to ${smtpHost}:${smtpPort}. Try SMTP_PORT=587 & SMTP_SECURE=false, or check cPanel Connect Devices hostname. (${rawMsg})`;
+  }
+  if (/535|auth|Authentication/i.test(rawMsg)) {
+    return `SMTP login rejected for ${smtpUser}. Verify SMTP_USER and SMTP_PASS in your Secrets/.env. (${rawMsg})`;
+  }
+  return rawMsg;
+}
+
+async function createSmtpTransporter(cfg: ReturnType<typeof getEmailTransportConfig>) {
+  const nodemailerMod = await import('nodemailer').catch(() => null);
+  if (!nodemailerMod) {
+    return null;
+  }
+  const nodemailer = nodemailerMod.default ?? nodemailerMod;
+  return nodemailer.createTransport({
+    host: cfg.smtpHost,
+    port: cfg.smtpPort,
+    secure: cfg.smtpSecure,
+    connectionTimeout: 8000,
+    greetingTimeout: 8000,
+    socketTimeout: 12000,
+    auth: {
+      user: cfg.smtpUser,
+      pass: cfg.smtpPass,
+    },
+  });
+}
+
 async function dispatchConfirmationEmail(
   template: ReturnType<typeof buildConfirmationEmailTemplate>,
   pdfBuffer: Buffer | null,
@@ -1040,8 +1079,18 @@ async function dispatchConfirmationEmail(
 
   if (smtpHost && smtpUser && smtpPass) {
     try {
-      const nodemailerMod = await import('nodemailer').catch(() => null);
-      if (!nodemailerMod) {
+      const transporter = await createSmtpTransporter({
+        resendKey,
+        resendFrom,
+        smtpHost,
+        smtpUser,
+        smtpPass,
+        smtpPort,
+        smtpSecure,
+        smtpFrom,
+        adminLeadEmail: smtpUser,
+      });
+      if (!transporter) {
         return {
           emailStatus: 'failed',
           emailNote: 'SMTP package (nodemailer) is not installed. Run npm install or configure RESEND_API_KEY.',
@@ -1049,19 +1098,6 @@ async function dispatchConfirmationEmail(
           adminNotified: false,
         };
       }
-      const nodemailer = nodemailerMod.default ?? nodemailerMod;
-      const transporter = nodemailer.createTransport({
-        host: smtpHost,
-        port: smtpPort,
-        secure: smtpSecure,
-        connectionTimeout: 10000,
-        greetingTimeout: 10000,
-        socketTimeout: 15000,
-        auth: {
-          user: smtpUser,
-          pass: smtpPass,
-        },
-      });
 
       await transporter.sendMail({
         from: smtpFrom,
@@ -1108,18 +1144,10 @@ async function dispatchConfirmationEmail(
         adminNotified,
       };
     } catch (err) {
-      const rawMsg = err instanceof Error ? err.message : 'SMTP delivery failed';
-      let hint = rawMsg;
-      if (/altnames|certificate/i.test(rawMsg)) {
-        hint = `SSL certificate mismatch for ${smtpHost}. Copy the exact Outgoing Server hostname from cPanel -> Email Accounts -> Connect Devices into SMTP_HOST. (${rawMsg})`;
-      } else if (/ETIMEDOUT|ECONNREFUSED|ENOTFOUND/i.test(rawMsg)) {
-        hint = `Cannot connect to ${smtpHost}:${smtpPort}. Try SMTP_PORT=587 & SMTP_SECURE=false, or check cPanel Connect Devices hostname. (${rawMsg})`;
-      } else if (/535|auth|Authentication/i.test(rawMsg)) {
-        hint = `SMTP login rejected for ${smtpUser}. Verify SMTP_USER and SMTP_PASS in your Secrets/.env. (${rawMsg})`;
-      }
+      const hint = formatSmtpDiagnostic(err, smtpHost, smtpPort, smtpUser);
       return {
         emailStatus: 'failed',
-        emailNote: hint.slice(0, 240),
+        emailNote: hint.slice(0, 260),
         provider: 'smtp',
         adminNotified: false,
       };
@@ -1261,8 +1289,8 @@ async function handleLeadEmailSubmission(req: express.Request, res: express.Resp
     })
   );
 
-  const statusCode = dispatch.emailStatus === 'failed' ? 502 : 200;
-  res.status(statusCode).json({
+  // Return HTTP 200 with emailStatus so reverse proxies (GoDaddy/Cloudflare) never replace 502 JSON with HTML error pages
+  res.status(200).json({
     emailStatus: dispatch.emailStatus,
     emailNote: dispatch.emailNote,
     provider: dispatch.provider,
@@ -1281,10 +1309,29 @@ async function handleLeadEmailSubmission(req: express.Request, res: express.Resp
   });
 }
 
-app.get('/api/leads/email-status', (_req, res) => {
+app.get('/api/leads/email-status', async (req, res) => {
   const cfg = getEmailTransportConfig();
   const smtpConfigured = Boolean(cfg.smtpHost && cfg.smtpUser && cfg.smtpPass);
   const resendConfigured = Boolean(cfg.resendKey);
+
+  let smtpVerified: boolean | null = null;
+  let smtpError: string | null = null;
+  if (req.query.check === 'smtp' && smtpConfigured) {
+    try {
+      const transporter = await createSmtpTransporter(cfg);
+      if (!transporter) {
+        smtpVerified = false;
+        smtpError = 'nodemailer package is not installed on the server.';
+      } else {
+        await transporter.verify();
+        smtpVerified = true;
+      }
+    } catch (err) {
+      smtpVerified = false;
+      smtpError = formatSmtpDiagnostic(err, cfg.smtpHost, cfg.smtpPort, cfg.smtpUser).slice(0, 280);
+    }
+  }
+
   res.json({
     activeProvider: resendConfigured ? 'resend' : smtpConfigured ? 'smtp' : 'none',
     resendConfigured,
@@ -1295,6 +1342,7 @@ app.get('/api/leads/email-status', (_req, res) => {
     smtpUser: cfg.smtpUser || null,
     smtpFrom: cfg.smtpFrom,
     adminLeadEmail: cfg.adminLeadEmail,
+    ...(smtpVerified !== null ? { smtpVerified, smtpError } : {}),
   });
 });
 
