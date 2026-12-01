@@ -116,7 +116,8 @@ function formatFirestoreWriteError(err: unknown, path: string): string {
 async function diagnoseCmsPermissionError(
   err: unknown,
   payloadBytes: number,
-  maxPhotoBytes: number
+  maxPhotoBytes: number,
+  payload?: Record<string, unknown>
 ): Promise<string> {
   const baseMessage = formatFirestoreWriteError(err, 'cmsLanding/main');
   const rawMessage = err instanceof Error ? err.message : String(err);
@@ -133,6 +134,7 @@ async function diagnoseCmsPermissionError(
   let tokenVerified = 'false';
   let ordersRead = 'untested';
   let adminDocStatus = 'untested';
+  let cmsTouch = 'untested';
 
   try {
     if (auth.currentUser) {
@@ -160,9 +162,24 @@ async function diagnoseCmsPermissionError(
     adminDocStatus = probeErr instanceof Error ? probeErr.message : 'denied';
   }
 
+  try {
+    const existingCms = await getDoc(doc(db, 'cmsLanding', 'main'));
+    if (!existingCms.exists()) {
+      cmsTouch = 'doc-missing';
+    } else {
+      await updateDoc(doc(db, 'cmsLanding', 'main'), { updatedAt: serverTimestamp() });
+      cmsTouch = 'ok';
+    }
+  } catch (probeErr) {
+    cmsTouch = probeErr instanceof Error ? probeErr.message : 'denied';
+  }
+
+  const keyInfo = payload
+    ? `keys=${Object.keys(payload).length} logo=${String(payload.logoDataUrl || '').length} fLogo=${String(payload.footerLogoDataUrl || '').length} fav=${String(payload.faviconDataUrl || '').length}`
+    : '';
   const host = typeof window !== 'undefined' ? window.location.hostname : 'unknown';
-  const diagnosticSummary = `[diag host=${host} project=${firebaseConfig.projectId} db=${firebaseConfig.firestoreDatabaseId} tokenEmail=${tokenEmail} tokenVerified=${tokenVerified} ordersRead=${ordersRead} adminDoc=${adminDocStatus} bytes=${payloadBytes} maxPhoto=${maxPhotoBytes}]`;
-  console.error('CMS Publish Diagnostic:', diagnosticSummary);
+  const diagnosticSummary = `[diag host=${host} project=${firebaseConfig.projectId} db=${firebaseConfig.firestoreDatabaseId} tokenEmail=${tokenEmail} tokenVerified=${tokenVerified} ordersRead=${ordersRead} adminDoc=${adminDocStatus} cmsTouch=${cmsTouch} bytes=${payloadBytes} maxPhoto=${maxPhotoBytes} ${keyInfo}]`;
+  console.error('CMS Publish Diagnostic:', diagnosticSummary, payload);
   return `${baseMessage} ${diagnosticSummary}`;
 }
 
@@ -191,7 +208,7 @@ async function processUploadedAsset(
         reject(new Error('Unsupported or corrupted image file. Please try PNG, JPG, or WebP.'));
       img.onload = () => {
         const baseScale = Math.min(1, maxWidth / Math.max(1, img.width), maxHeight / Math.max(1, img.height));
-        const scaleFactors = [1, 0.78, 0.6, 0.45];
+        const scaleFactors = [1, 0.85, 0.72, 0.58];
 
         for (const factor of scaleFactors) {
           const targetW = Math.max(16, Math.round(img.width * baseScale * factor));
@@ -205,6 +222,8 @@ async function processUploadedAsset(
             return;
           }
 
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = 'high';
           if (!preserveAlpha) {
             ctx.fillStyle = '#ffffff';
             ctx.fillRect(0, 0, targetW, targetH);
@@ -213,16 +232,19 @@ async function processUploadedAsset(
 
           const attempts: Array<{ mime: string; quality?: number }> = preserveAlpha
             ? [
-                { mime: 'image/webp', quality: 0.88 },
                 { mime: 'image/png' },
-                { mime: 'image/webp', quality: 0.72 },
-                { mime: 'image/jpeg', quality: 0.82 },
+                { mime: 'image/webp', quality: 0.94 },
+                { mime: 'image/webp', quality: 0.86 },
+                { mime: 'image/webp', quality: 0.76 },
+                { mime: 'image/jpeg', quality: 0.88 },
               ]
             : [
-                { mime: 'image/webp', quality: 0.82 },
+                { mime: 'image/webp', quality: 0.92 },
+                { mime: 'image/jpeg', quality: 0.90 },
+                { mime: 'image/webp', quality: 0.85 },
                 { mime: 'image/jpeg', quality: 0.82 },
-                { mime: 'image/jpeg', quality: 0.68 },
-                { mime: 'image/jpeg', quality: 0.54 },
+                { mime: 'image/webp', quality: 0.76 },
+                { mime: 'image/jpeg', quality: 0.74 },
               ];
 
           for (const attempt of attempts) {
@@ -309,7 +331,7 @@ export function AdminCmsTab({ cms, navMenuItems, blogPosts }: AdminCmsTabProps) 
     setAssetError('');
     setUploadSuccessNote('');
     try {
-      const dataUrl = await processUploadedAsset(file, 360, 120, 95000, true);
+      const dataUrl = await processUploadedAsset(file, 640, 200, 135000, true);
       updateForm((prev) => ({ ...prev, logoDataUrl: dataUrl }));
       setUploadSuccessNote('Header logo loaded. Click "Publish All Site Settings" to make it live.');
     } catch (err) {
@@ -325,7 +347,7 @@ export function AdminCmsTab({ cms, navMenuItems, blogPosts }: AdminCmsTabProps) 
     setAssetError('');
     setUploadSuccessNote('');
     try {
-      const dataUrl = await processUploadedAsset(file, 360, 120, 95000, true);
+      const dataUrl = await processUploadedAsset(file, 640, 200, 135000, true);
       updateForm((prev) => ({ ...prev, footerLogoDataUrl: dataUrl }));
       setUploadSuccessNote('Footer logo loaded. Click "Publish All Site Settings" to make it live.');
     } catch (err) {
@@ -341,7 +363,7 @@ export function AdminCmsTab({ cms, navMenuItems, blogPosts }: AdminCmsTabProps) 
     setAssetError('');
     setUploadSuccessNote('');
     try {
-      const dataUrl = await processUploadedAsset(file, 64, 64, 45000, true);
+      const dataUrl = await processUploadedAsset(file, 128, 128, 65000, true);
       updateForm((prev) => ({ ...prev, faviconDataUrl: dataUrl }));
       setUploadSuccessNote('Favicon loaded. Click "Publish All Site Settings" to make it live.');
     } catch (err) {
@@ -357,7 +379,7 @@ export function AdminCmsTab({ cms, navMenuItems, blogPosts }: AdminCmsTabProps) 
     setAssetError('');
     setUploadSuccessNote('');
     try {
-      const dataUrl = await processUploadedAsset(file, 200, 200, 32000, false);
+      const dataUrl = await processUploadedAsset(file, 320, 320, 55000, false);
       updateForm((prev) => {
         const next = [...(prev.founderReviews || DEFAULT_FOUNDER_REVIEWS)];
         next[index] = { ...next[index], photoUrl: dataUrl };
@@ -379,7 +401,7 @@ export function AdminCmsTab({ cms, navMenuItems, blogPosts }: AdminCmsTabProps) 
     setAssetError('');
     setUploadSuccessNote('');
     try {
-      const dataUrl = await processUploadedAsset(file, 220, 220, 32000, false);
+      const dataUrl = await processUploadedAsset(file, 720, 720, 72000, false);
       updateForm((prev) => {
         const next = [...(prev.teamMembers || DEFAULT_TEAM_MEMBERS)];
         next[index] = { ...next[index], photoUrl: dataUrl };
@@ -470,7 +492,7 @@ export function AdminCmsTab({ cms, navMenuItems, blogPosts }: AdminCmsTabProps) 
           quote: cleanQuote.length >= 3 ? cleanQuote : 'Verified UAE setup client.',
           photoUrl: truncateUtf8(
             (rev.photoUrl || '/assets/portraits/review-1.jpg').trim(),
-            50000
+            76000
           ),
           dateLabel: truncateUtf8((rev.dateLabel || '').trim(), 60),
         };
@@ -486,7 +508,7 @@ export function AdminCmsTab({ cms, navMenuItems, blogPosts }: AdminCmsTabProps) 
         bio: truncateUtf8((member.bio || '').trim(), 400),
         photoUrl: truncateUtf8(
           (member.photoUrl || '/assets/portraits/team-1.jpg').trim(),
-          50000
+          76000
         ),
       }));
 
@@ -512,9 +534,9 @@ export function AdminCmsTab({ cms, navMenuItems, blogPosts }: AdminCmsTabProps) 
       mainlandPriceAed: mainlandPrice,
       promoNotice: truncateUtf8((form.promoNotice || '').trim(), 180),
       siteName: cleanSiteName,
-      logoDataUrl: truncateUtf8(form.logoDataUrl || '', 150000),
-      footerLogoDataUrl: truncateUtf8(form.footerLogoDataUrl || '', 150000),
-      faviconDataUrl: truncateUtf8(form.faviconDataUrl || '', 80000),
+      logoDataUrl: truncateUtf8(form.logoDataUrl || '', 180000),
+      footerLogoDataUrl: truncateUtf8(form.footerLogoDataUrl || '', 180000),
+      faviconDataUrl: truncateUtf8(form.faviconDataUrl || '', 90000),
       socialLinkedin: truncateUtf8(normalizeOptionalUrl(form.socialLinkedin), 300),
       socialInstagram: truncateUtf8(normalizeOptionalUrl(form.socialInstagram), 300),
       socialX: truncateUtf8(normalizeOptionalUrl(form.socialX), 300),
@@ -553,7 +575,8 @@ export function AdminCmsTab({ cms, navMenuItems, blogPosts }: AdminCmsTabProps) 
       const diagnosticMessage = await diagnoseCmsPermissionError(
         err,
         estimatedBytes,
-        maxPhotoBytes
+        maxPhotoBytes,
+        payload
       );
       setAssetError(diagnosticMessage);
     } finally {

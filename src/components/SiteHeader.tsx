@@ -71,21 +71,21 @@ export function SiteHeader({
         </div>
       </div>
 
-      <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-8 px-4 sm:px-6 lg:px-8">
+      <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-8 px-4 sm:px-6 md:h-[74px] lg:px-8">
         {/* Zone 1: Brand / Uploaded Logo */}
         <button
           type="button"
           onClick={() => handleNavClick('home')}
           className="flex items-center gap-2.5 whitespace-nowrap shrink-0 font-display text-lg font-extrabold tracking-tight text-[#111827]"
         >
-          <div className="flex h-11 items-center overflow-hidden">
+          <div className="flex h-12 items-center overflow-hidden md:h-14">
             <img
               src={logoDataUrl || '/assets/aistudio/Venture-Zone-Logo_0a72a1ee.png'}
               alt={brandName}
               className={
                 logoDataUrl?.startsWith('data:')
-                  ? 'max-h-10 w-auto max-w-[170px] object-contain [image-rendering:-webkit-optimize-contrast]'
-                  : 'h-[110px] sm:h-[118px] md:h-[126px] lg:h-[132px] w-auto max-w-[120px] sm:max-w-[130px] md:max-w-[140px] lg:max-w-[148px] object-contain contrast-[1.06] saturate-[1.18] [image-rendering:-webkit-optimize-contrast]'
+                  ? 'max-h-11 w-auto max-w-[180px] object-contain md:max-h-14 md:max-w-[240px] [image-rendering:-webkit-optimize-contrast]'
+                  : 'h-[112px] sm:h-[124px] md:h-[146px] lg:h-[160px] w-auto max-w-[132px] sm:max-w-[148px] md:max-w-[176px] lg:max-w-[196px] object-contain contrast-[1.06] saturate-[1.18] [image-rendering:-webkit-optimize-contrast]'
               }
             />
           </div>
