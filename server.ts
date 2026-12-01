@@ -1,7 +1,9 @@
 import 'dotenv/config';
 import express from 'express';
 import fs from 'node:fs';
+import net from 'node:net';
 import path from 'node:path';
+import tls from 'node:tls';
 import { fileURLToPath } from 'node:url';
 import { GoogleGenAI, ThinkingLevel } from '@google/genai';
 
@@ -957,10 +959,282 @@ function formatSmtpDiagnostic(
   return rawMsg;
 }
 
+interface SimpleMailAttachment {
+  filename: string;
+  content: Buffer;
+  contentType: string;
+}
+
+interface SimpleMailPayload {
+  from: string;
+  to: string;
+  replyTo?: string;
+  subject: string;
+  text: string;
+  html: string;
+  attachments?: SimpleMailAttachment[];
+}
+
+function extractEnvelopeAddress(addr: string): string {
+  const match = addr.match(/<([^<>@\s]+@[^<>@\s]+)>/);
+  return (match ? match[1] : addr).trim();
+}
+
+function encodeHeaderUtf8(value: string): string {
+  const clean = stripHeaderLineBreaks(value);
+  if (/[^\x20-\x7E]/.test(clean)) {
+    return `=?UTF-8?B?${Buffer.from(clean, 'utf8').toString('base64')}?=`;
+  }
+  return clean;
+}
+
+function wrapBase64(buf: Buffer): string {
+  return buf.toString('base64').replace(/(.{76})/g, '$1\r\n');
+}
+
+function buildSmtpMimePayload(mail: SimpleMailPayload): string {
+  const boundaryMixed = `----=_VZ_Mixed_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  const boundaryAlt = `----=_VZ_Alt_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  const hasAttachments = Boolean(mail.attachments && mail.attachments.length > 0);
+  const topBoundary = hasAttachments ? boundaryMixed : boundaryAlt;
+
+  const headers: string[] = [
+    `Date: ${new Date().toUTCString()}`,
+    `Message-ID: <${Date.now()}.${Math.random().toString(36).slice(2)}@venturezoneuae.com>`,
+    `From: ${stripHeaderLineBreaks(mail.from)}`,
+    `To: ${stripHeaderLineBreaks(mail.to)}`,
+    ...(mail.replyTo ? [`Reply-To: ${stripHeaderLineBreaks(mail.replyTo)}`] : []),
+    `Subject: ${encodeHeaderUtf8(mail.subject)}`,
+    `MIME-Version: 1.0`,
+    hasAttachments
+      ? `Content-Type: multipart/mixed; boundary="${topBoundary}"`
+      : `Content-Type: multipart/alternative; boundary="${topBoundary}"`,
+    ``,
+  ];
+
+  const altSection: string[] = [
+    `--${boundaryAlt}`,
+    `Content-Type: text/plain; charset="UTF-8"`,
+    `Content-Transfer-Encoding: base64`,
+    ``,
+    wrapBase64(Buffer.from(mail.text, 'utf8')),
+    ``,
+    `--${boundaryAlt}`,
+    `Content-Type: text/html; charset="UTF-8"`,
+    `Content-Transfer-Encoding: base64`,
+    ``,
+    wrapBase64(Buffer.from(mail.html, 'utf8')),
+    ``,
+    `--${boundaryAlt}--`,
+  ];
+
+  const bodyLines: string[] = hasAttachments
+    ? [
+        `--${boundaryMixed}`,
+        `Content-Type: multipart/alternative; boundary="${boundaryAlt}"`,
+        ``,
+        ...altSection,
+        ...(mail.attachments || []).flatMap((att) => [
+          ``,
+          `--${boundaryMixed}`,
+          `Content-Type: ${att.contentType}; name="${stripHeaderLineBreaks(att.filename)}"`,
+          `Content-Disposition: attachment; filename="${stripHeaderLineBreaks(att.filename)}"`,
+          `Content-Transfer-Encoding: base64`,
+          ``,
+          wrapBase64(att.content),
+        ]),
+        ``,
+        `--${boundaryMixed}--`,
+      ]
+    : altSection;
+
+  const fullMessage = [...headers, ...bodyLines, ``].join('\r\n');
+  // RFC 5321 dot-stuffing for lines starting with '.'
+  return fullMessage.replace(/\r\n\./g, '\r\n..');
+}
+
+function createBuiltInSmtpClient(cfg: ReturnType<typeof getEmailTransportConfig>) {
+  async function connectAndAuth(): Promise<{
+    sendCommand: (cmd: string, expectedCodes: number[]) => Promise<{ code: number; message: string }>;
+    sendData: (mimeMessage: string) => Promise<{ code: number; message: string }>;
+    close: () => void;
+  }> {
+    let activeSocket: net.Socket | tls.TLSSocket = cfg.smtpSecure
+      ? tls.connect({
+          host: cfg.smtpHost,
+          port: cfg.smtpPort,
+          servername: cfg.smtpHost,
+          timeout: 12000,
+        })
+      : net.connect({
+          host: cfg.smtpHost,
+          port: cfg.smtpPort,
+          timeout: 12000,
+        });
+
+    let buffer = '';
+    let pendingResolve: ((res: { code: number; message: string }) => void) | null = null;
+    let pendingReject: ((err: Error) => void) | null = null;
+    let collectedLines: string[] = [];
+
+    const attachSocketListeners = (sock: net.Socket | tls.TLSSocket) => {
+      sock.setTimeout(12000);
+      sock.on('data', (chunk: Buffer) => {
+        buffer += chunk.toString('utf8');
+        let idx = buffer.indexOf('\n');
+        while (idx !== -1) {
+          const line = buffer.slice(0, idx).replace(/\r$/, '');
+          buffer = buffer.slice(idx + 1);
+          if (line.length > 0) {
+            collectedLines.push(line);
+            const doneMatch = line.match(/^(\d{3})(?: (.*))?$/);
+            if (doneMatch) {
+              const res = { code: Number(doneMatch[1]), message: collectedLines.join('\n') };
+              collectedLines = [];
+              const resolve = pendingResolve;
+              pendingResolve = null;
+              pendingReject = null;
+              resolve?.(res);
+            }
+          }
+          idx = buffer.indexOf('\n');
+        }
+      });
+      sock.on('timeout', () => {
+        const err = new Error(`ETIMEDOUT connecting to ${cfg.smtpHost}:${cfg.smtpPort}`);
+        const reject = pendingReject;
+        pendingResolve = null;
+        pendingReject = null;
+        sock.destroy();
+        reject?.(err);
+      });
+      sock.on('error', (err: Error) => {
+        const reject = pendingReject;
+        pendingResolve = null;
+        pendingReject = null;
+        reject?.(err);
+      });
+      sock.on('close', () => {
+        if (pendingReject) {
+          const reject = pendingReject;
+          pendingResolve = null;
+          pendingReject = null;
+          reject(new Error('SMTP connection closed unexpectedly'));
+        }
+      });
+    };
+
+    const waitResponse = (expectedCodes: number[]) =>
+      new Promise<{ code: number; message: string }>((resolve, reject) => {
+        pendingResolve = (res) => {
+          if (!expectedCodes.includes(res.code)) {
+            reject(new Error(`${res.code} ${res.message}`));
+            return;
+          }
+          resolve(res);
+        };
+        pendingReject = reject;
+      });
+
+    const sendCommand = async (cmd: string, expectedCodes: number[]) => {
+      const promise = waitResponse(expectedCodes);
+      activeSocket.write(`${cmd}\r\n`);
+      return promise;
+    };
+
+    const sendData = async (mimeMessage: string) => {
+      const promise = waitResponse([250]);
+      activeSocket.write(`${mimeMessage}\r\n.\r\n`);
+      return promise;
+    };
+
+    attachSocketListeners(activeSocket);
+
+    // Wait for server 220 greeting
+    await waitResponse([220]);
+    let ehloRes = await sendCommand('EHLO venturezoneuae.com', [250]);
+
+    if (!cfg.smtpSecure && /STARTTLS/i.test(ehloRes.message)) {
+      await sendCommand('STARTTLS', [220]);
+      activeSocket.removeAllListeners();
+      buffer = '';
+      collectedLines = [];
+      const upgraded = tls.connect({
+        socket: activeSocket,
+        servername: cfg.smtpHost,
+        timeout: 12000,
+      });
+      activeSocket = upgraded;
+      attachSocketListeners(activeSocket);
+      await new Promise<void>((resolve, reject) => {
+        const onErr = (err: Error) => {
+          upgraded.off('secureConnect', onSecure);
+          reject(err);
+        };
+        const onSecure = () => {
+          upgraded.off('error', onErr);
+          resolve();
+        };
+        upgraded.once('secureConnect', onSecure);
+        upgraded.once('error', onErr);
+      });
+      ehloRes = await sendCommand('EHLO venturezoneuae.com', [250]);
+    }
+
+    if (/\bPLAIN\b/i.test(ehloRes.message)) {
+      const token = Buffer.from(`\0${cfg.smtpUser}\0${cfg.smtpPass}`, 'utf8').toString('base64');
+      await sendCommand(`AUTH PLAIN ${token}`, [235]);
+    } else {
+      await sendCommand('AUTH LOGIN', [334]);
+      await sendCommand(Buffer.from(cfg.smtpUser, 'utf8').toString('base64'), [334]);
+      await sendCommand(Buffer.from(cfg.smtpPass, 'utf8').toString('base64'), [235]);
+    }
+
+    return {
+      sendCommand,
+      sendData,
+      close: () => {
+        try {
+          activeSocket.end();
+        } catch {
+          activeSocket.destroy();
+        }
+      },
+    };
+  }
+
+  return {
+    async verify() {
+      const session = await connectAndAuth();
+      try {
+        await session.sendCommand('QUIT', [221]).catch(() => {});
+      } finally {
+        session.close();
+      }
+      return true;
+    },
+    async sendMail(mail: SimpleMailPayload) {
+      const session = await connectAndAuth();
+      try {
+        const fromAddr = extractEnvelopeAddress(mail.from || cfg.smtpUser);
+        const toAddr = extractEnvelopeAddress(mail.to);
+        await session.sendCommand(`MAIL FROM:<${fromAddr}>`, [250]);
+        await session.sendCommand(`RCPT TO:<${toAddr}>`, [250, 251]);
+        await session.sendCommand('DATA', [354]);
+        const mime = buildSmtpMimePayload(mail);
+        await session.sendData(mime);
+        await session.sendCommand('QUIT', [221]).catch(() => {});
+      } finally {
+        session.close();
+      }
+    },
+  };
+}
+
 async function createSmtpTransporter(cfg: ReturnType<typeof getEmailTransportConfig>) {
   const nodemailerMod = await import('nodemailer').catch(() => null);
   if (!nodemailerMod) {
-    return null;
+    return createBuiltInSmtpClient(cfg);
   }
   const nodemailer = nodemailerMod.default ?? nodemailerMod;
   return nodemailer.createTransport({
