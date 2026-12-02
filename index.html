@@ -30,5 +30,63 @@
   <body class="bg-[#FAFAFB] text-[#1E293B] antialiased selection:bg-[#ff0031] selection:text-white">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
+    <script>
+(function () {
+  var CRM_URL = "https://leadscrm-one.vercel.app/api/webhooks/leads";
+  var CRM_SECRET = "YOUR_CRM_WEBHOOK_SECRET";
+
+  // Save Google Ads tracking params across page navigation
+  var q = new URLSearchParams(window.location.search);
+  ["gclid", "utm_source", "utm_medium", "utm_campaign"].forEach(function (k) {
+    if (q.get(k)) sessionStorage.setItem("crm_" + k, q.get(k));
+  });
+
+  function sendToCRM(data) {
+    var payload = Object.assign({}, data, {
+      landingUrl: data.landingUrl || window.location.href,
+      referrer: data.referrer || document.referrer || "Direct",
+      utm_source: data.utm_source || sessionStorage.getItem("crm_utm_source") || "",
+      utm_medium: data.utm_medium || sessionStorage.getItem("crm_utm_medium") || "",
+      utm_campaign: data.utm_campaign || sessionStorage.getItem("crm_utm_campaign") || "",
+      gclid: data.gclid || sessionStorage.getItem("crm_gclid") || ""
+    });
+    fetch(CRM_URL, {
+      method: "POST",
+      keepalive: true,
+      headers: {
+        "Content-Type": "application/json",
+        "X-CRM-Webhook-Secret": CRM_SECRET
+      },
+      body: JSON.stringify(payload)
+    }).catch(function () {});
+  }
+
+  // 1. Capture Instant Setup Cost Calculator / custom React API calls
+  var origFetch = window.fetch;
+  window.fetch = function (input, init) {
+    var url = typeof input === "string" ? input : (input && input.url) || "";
+    if (url.indexOf("/api/leads/") !== -1 && init && init.body && typeof init.body === "string") {
+      try {
+        sendToCRM(JSON.parse(init.body));
+      } catch (e) {}
+    }
+    return origFetch.apply(this, arguments);
+  };
+
+  // 2. Capture standard HTML contact forms
+  document.addEventListener("submit", function (e) {
+    var form = e.target;
+    if (!form || form.tagName !== "FORM") return;
+    var fd = new FormData(form);
+    sendToCRM({
+      contactName: fd.get("name") || fd.get("fullName") || fd.get("full_name") || "",
+      companyName: fd.get("company") || fd.get("companyName") || "",
+      email: fd.get("email") || "",
+      phone: fd.get("phone") || fd.get("whatsappNumber") || fd.get("mobile") || "",
+      notes: fd.get("message") || fd.get("notes") || ""
+    });
+  });
+})();
+    </script>
   </body>
 </html>
