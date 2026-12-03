@@ -58,7 +58,17 @@ export function ThankYouPage({
       ? `Your Venture Zone UAE Confirmation & Setup Proposal [Ref: ${data.leadRef}]`
       : 'Your Venture Zone UAE Setup Confirmation');
   const emailBodyText = data?.emailTemplate?.bodyText || fallbackEmailBody;
-  const emailBodyHtml = data?.emailTemplate?.bodyHtml;
+  const rawEmailBodyHtml = data?.emailTemplate?.bodyHtml;
+  const fallbackMainLogo =
+    cms.logoDataUrl && cms.logoDataUrl.startsWith('data:image/')
+      ? cms.logoDataUrl
+      : 'https://venturezoneuae.com/assets/aistudio/Venture-Zone-Logo_0a72a1ee.png';
+  const emailBodyHtml = rawEmailBodyHtml
+    ? rawEmailBodyHtml.replaceAll(
+        'https://venturezoneuae.com/assets/aistudio/Venture-Zone-Logo-email.png',
+        fallbackMainLogo
+      )
+    : undefined;
   const attachmentName =
     data?.emailTemplate?.attachmentName || 'venturezoneuae-company-profile.pdf';
 

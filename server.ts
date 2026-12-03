@@ -5,6 +5,7 @@ import net from 'node:net';
 import path from 'node:path';
 import tls from 'node:tls';
 import { fileURLToPath } from 'node:url';
+import zlib from 'node:zlib';
 import { GoogleGenAI, ThinkingLevel } from '@google/genai';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -552,10 +553,168 @@ function resolveCompanyProfilePdfBuffer(): Buffer | null {
   return resolvePublicAssetBuffer('booklet.pdf');
 }
 
+const PNG_CRC_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    table[n] = c >>> 0;
+  }
+  return table;
+})();
+
+function pngCrc32(buf: Buffer): number {
+  let c = 0xffffffff;
+  for (let i = 0; i < buf.length; i++) {
+    c = PNG_CRC_TABLE[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
+  }
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+function makePngChunk(type: string, data: Buffer): Buffer {
+  const lenBuf = Buffer.alloc(4);
+  lenBuf.writeUInt32BE(data.length, 0);
+  const typeBuf = Buffer.from(type, 'ascii');
+  const crcBuf = Buffer.alloc(4);
+  crcBuf.writeUInt32BE(pngCrc32(Buffer.concat([typeBuf, data])), 0);
+  return Buffer.concat([lenBuf, typeBuf, data, crcBuf]);
+}
+
+function trimTransparentPngPadding(src: Buffer, padPx = 16): Buffer {
+  try {
+    if (
+      src.length < 32 ||
+      src[0] !== 137 ||
+      src[1] !== 80 ||
+      src[2] !== 78 ||
+      src[3] !== 71
+    ) {
+      return src;
+    }
+    let pos = 8;
+    const idat: Buffer[] = [];
+    let w = 0;
+    let h = 0;
+    let bitDepth = 0;
+    let colorType = 0;
+    while (pos + 12 <= src.length) {
+      const len = src.readUInt32BE(pos);
+      const type = src.toString('ascii', pos + 4, pos + 8);
+      const data = src.subarray(pos + 8, pos + 8 + len);
+      if (type === 'IHDR' && data.length >= 13) {
+        w = data.readUInt32BE(0);
+        h = data.readUInt32BE(4);
+        bitDepth = data[8];
+        colorType = data[9];
+      } else if (type === 'IDAT') {
+        idat.push(data);
+      }
+      pos += 12 + len;
+    }
+    if (bitDepth !== 8 || colorType !== 6 || w <= 0 || h <= 0 || idat.length === 0) {
+      return src;
+    }
+    const raw = zlib.inflateSync(Buffer.concat(idat));
+    const bpp = 4;
+    const stride = w * bpp + 1;
+    if (raw.length < h * stride) return src;
+    const pixels = Buffer.alloc(w * h * bpp);
+
+    const paeth = (a: number, b: number, c: number) => {
+      const p = a + b - c;
+      const pa = Math.abs(p - a);
+      const pb = Math.abs(p - b);
+      const pc = Math.abs(p - c);
+      if (pa <= pb && pa <= pc) return a;
+      if (pb <= pc) return b;
+      return c;
+    };
+
+    for (let y = 0; y < h; y++) {
+      const filter = raw[y * stride];
+      const rowIn = y * stride + 1;
+      const rowOut = y * w * bpp;
+      for (let x = 0; x < w * bpp; x++) {
+        const val = raw[rowIn + x];
+        const a = x >= bpp ? pixels[rowOut + x - bpp] : 0;
+        const b = y > 0 ? pixels[rowOut - w * bpp + x] : 0;
+        const c = y > 0 && x >= bpp ? pixels[rowOut - w * bpp + x - bpp] : 0;
+        let out = val;
+        if (filter === 1) out = (val + a) & 0xff;
+        else if (filter === 2) out = (val + b) & 0xff;
+        else if (filter === 3) out = (val + ((a + b) >> 1)) & 0xff;
+        else if (filter === 4) out = (val + paeth(a, b, c)) & 0xff;
+        pixels[rowOut + x] = out;
+      }
+    }
+
+    let minX = w;
+    let minY = h;
+    let maxX = -1;
+    let maxY = -1;
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        if (pixels[(y * w + x) * 4 + 3] > 8) {
+          if (x < minX) minX = x;
+          if (y < minY) minY = y;
+          if (x > maxX) maxX = x;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+    if (maxX < minX || maxY < minY) return src;
+
+    const cx0 = Math.max(0, minX - padPx);
+    const cy0 = Math.max(0, minY - padPx);
+    const cx1 = Math.min(w - 1, maxX + padPx);
+    const cy1 = Math.min(h - 1, maxY + padPx);
+    const cw = cx1 - cx0 + 1;
+    const ch = cy1 - cy0 + 1;
+    if (cw >= w - 8 && ch >= h - 8) return src;
+
+    const outRaw = Buffer.alloc(ch * (cw * bpp + 1));
+    for (let y = 0; y < ch; y++) {
+      const outRow = y * (cw * bpp + 1);
+      outRaw[outRow] = 0;
+      const srcStart = ((cy0 + y) * w + cx0) * bpp;
+      pixels.copy(outRaw, outRow + 1, srcStart, srcStart + cw * bpp);
+    }
+
+    const ihdr = Buffer.alloc(13);
+    ihdr.writeUInt32BE(cw, 0);
+    ihdr.writeUInt32BE(ch, 4);
+    ihdr[8] = 8;
+    ihdr[9] = 6;
+    ihdr[10] = 0;
+    ihdr[11] = 0;
+    ihdr[12] = 0;
+
+    return Buffer.concat([
+      Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+      makePngChunk('IHDR', ihdr),
+      makePngChunk('IDAT', zlib.deflateSync(outRaw, { level: 9 })),
+      makePngChunk('IEND', Buffer.alloc(0)),
+    ]);
+  } catch {
+    return src;
+  }
+}
+
+let cachedMainHeaderLogoBuffer: Buffer | null | undefined;
+let cachedFooterIconBuffer: Buffer | null | undefined;
+
 function resolveEmailLogoAssets() {
-  const headerLogoBuffer = resolvePublicAssetBuffer('assets/aistudio/Venture-Zone-Logo-email.png');
-  const footerIconBuffer = resolvePublicAssetBuffer('assets/aistudio/Logo-icon_e4a5711a.png');
-  return { headerLogoBuffer, footerIconBuffer };
+  if (cachedMainHeaderLogoBuffer === undefined) {
+    const rawMainLogo = resolvePublicAssetBuffer('assets/aistudio/Venture-Zone-Logo_0a72a1ee.png');
+    cachedMainHeaderLogoBuffer = rawMainLogo ? trimTransparentPngPadding(rawMainLogo, 16) : null;
+  }
+  if (cachedFooterIconBuffer === undefined) {
+    cachedFooterIconBuffer = resolvePublicAssetBuffer('assets/aistudio/Logo-icon_e4a5711a.png');
+  }
+  return {
+    headerLogoBuffer: cachedMainHeaderLogoBuffer,
+    footerIconBuffer: cachedFooterIconBuffer,
+  };
 }
 
 interface ConfirmationBreakdownInput {
@@ -759,7 +918,7 @@ function buildConfirmationEmailTemplate(input: ProposalEmailInput) {
   const { headerLogoBuffer, footerIconBuffer } = resolveEmailLogoAssets();
   const headerLogoUrl = headerLogoBuffer
     ? 'cid:vz-header-logo'
-    : `${siteBaseUrl}/assets/aistudio/Venture-Zone-Logo-email.png`;
+    : `${siteBaseUrl}/assets/aistudio/Venture-Zone-Logo_0a72a1ee.png`;
   const iconLogoUrl = footerIconBuffer
     ? 'cid:vz-footer-icon'
     : `${siteBaseUrl}/assets/aistudio/Logo-icon_e4a5711a.png`;
@@ -1121,7 +1280,7 @@ function buildAdminLeadEmail(
   const { headerLogoBuffer } = resolveEmailLogoAssets();
   const headerLogoUrl = headerLogoBuffer
     ? 'cid:vz-header-logo'
-    : `${siteBaseUrl}/assets/aistudio/Venture-Zone-Logo-email.png`;
+    : `${siteBaseUrl}/assets/aistudio/Venture-Zone-Logo_0a72a1ee.png`;
   const waLeadDigits = `${input.countryCode || '971'}${input.whatsappNumber || ''}`.replace(/[^\d]/g, '');
 
   const html = `<!DOCTYPE html>
