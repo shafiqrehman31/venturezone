@@ -538,13 +538,24 @@ function stripHeaderLineBreaks(value: string): string {
   return value.replace(/[\r\n]+/g, ' ').trim();
 }
 
-function resolveCompanyProfilePdfBuffer(): Buffer | null {
+function resolvePublicAssetBuffer(relativePath: string): Buffer | null {
+  const safeRel = relativePath.replace(/^\/+/, '');
   const candidates = [
-    path.join(__dirname, 'public', 'booklet.pdf'),
-    path.join(__dirname, 'dist', 'booklet.pdf'),
+    path.join(__dirname, 'public', safeRel),
+    path.join(__dirname, 'dist', safeRel),
   ];
   const filePath = candidates.find((p) => fs.existsSync(p));
   return filePath ? fs.readFileSync(filePath) : null;
+}
+
+function resolveCompanyProfilePdfBuffer(): Buffer | null {
+  return resolvePublicAssetBuffer('booklet.pdf');
+}
+
+function resolveEmailLogoAssets() {
+  const headerLogoBuffer = resolvePublicAssetBuffer('assets/aistudio/Venture-Zone-Logo-email.png');
+  const footerIconBuffer = resolvePublicAssetBuffer('assets/aistudio/Logo-icon_e4a5711a.png');
+  return { headerLogoBuffer, footerIconBuffer };
 }
 
 interface ConfirmationBreakdownInput {
@@ -745,8 +756,13 @@ function buildConfirmationEmailTemplate(input: ProposalEmailInput) {
     /\/+$/,
     ''
   );
-  const headerLogoUrl = `${siteBaseUrl}/assets/aistudio/Venture-Zone-Logo-email.png`;
-  const iconLogoUrl = `${siteBaseUrl}/assets/aistudio/Logo-icon_e4a5711a.png`;
+  const { headerLogoBuffer, footerIconBuffer } = resolveEmailLogoAssets();
+  const headerLogoUrl = headerLogoBuffer
+    ? 'cid:vz-header-logo'
+    : `${siteBaseUrl}/assets/aistudio/Venture-Zone-Logo-email.png`;
+  const iconLogoUrl = footerIconBuffer
+    ? 'cid:vz-footer-icon'
+    : `${siteBaseUrl}/assets/aistudio/Logo-icon_e4a5711a.png`;
 
   const html = `<!DOCTYPE html>
 <html lang="en">
@@ -986,12 +1002,27 @@ function buildConfirmationEmailTemplate(input: ProposalEmailInput) {
 </body>
 </html>`;
 
+  let previewHtml = html;
+  if (headerLogoBuffer) {
+    previewHtml = previewHtml.replaceAll(
+      'cid:vz-header-logo',
+      `data:image/png;base64,${headerLogoBuffer.toString('base64')}`
+    );
+  }
+  if (footerIconBuffer) {
+    previewHtml = previewHtml.replaceAll(
+      'cid:vz-footer-icon',
+      `data:image/png;base64,${footerIconBuffer.toString('base64')}`
+    );
+  }
+
   return {
     subject,
     toEmail: safeEmail,
     recipientName: safeName,
     text,
     html,
+    previewHtml,
     attachmentName: 'venturezoneuae-company-profile.pdf',
   };
 }
@@ -1087,7 +1118,10 @@ function buildAdminLeadEmail(
     /\/+$/,
     ''
   );
-  const headerLogoUrl = `${siteBaseUrl}/assets/aistudio/Venture-Zone-Logo-email.png`;
+  const { headerLogoBuffer } = resolveEmailLogoAssets();
+  const headerLogoUrl = headerLogoBuffer
+    ? 'cid:vz-header-logo'
+    : `${siteBaseUrl}/assets/aistudio/Venture-Zone-Logo-email.png`;
   const waLeadDigits = `${input.countryCode || '971'}${input.whatsappNumber || ''}`.replace(/[^\d]/g, '');
 
   const html = `<!DOCTYPE html>
@@ -1227,6 +1261,8 @@ interface SimpleMailAttachment {
   filename: string;
   content: Buffer;
   contentType: string;
+  cid?: string;
+  contentDisposition?: 'inline' | 'attachment';
 }
 
 interface SimpleMailPayload {
@@ -1257,10 +1293,23 @@ function wrapBase64(buf: Buffer): string {
 }
 
 function buildSmtpMimePayload(mail: SimpleMailPayload): string {
-  const boundaryMixed = `----=_VZ_Mixed_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-  const boundaryAlt = `----=_VZ_Alt_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-  const hasAttachments = Boolean(mail.attachments && mail.attachments.length > 0);
-  const topBoundary = hasAttachments ? boundaryMixed : boundaryAlt;
+  const uid = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  const boundaryMixed = `----=_VZ_Mixed_${uid}`;
+  const boundaryRelated = `----=_VZ_Rel_${uid}`;
+  const boundaryAlt = `----=_VZ_Alt_${uid}`;
+
+  const allAttachments = mail.attachments || [];
+  const inlineAttachments = allAttachments.filter((att) => Boolean(att.cid));
+  const regularAttachments = allAttachments.filter((att) => !att.cid);
+
+  const hasMixed = regularAttachments.length > 0;
+  const hasRelated = inlineAttachments.length > 0;
+
+  const topContentType = hasMixed
+    ? `multipart/mixed; boundary="${boundaryMixed}"`
+    : hasRelated
+      ? `multipart/related; type="multipart/alternative"; boundary="${boundaryRelated}"`
+      : `multipart/alternative; boundary="${boundaryAlt}"`;
 
   const headers: string[] = [
     `Date: ${new Date().toUTCString()}`,
@@ -1270,9 +1319,7 @@ function buildSmtpMimePayload(mail: SimpleMailPayload): string {
     ...(mail.replyTo ? [`Reply-To: ${stripHeaderLineBreaks(mail.replyTo)}`] : []),
     `Subject: ${encodeHeaderUtf8(mail.subject)}`,
     `MIME-Version: 1.0`,
-    hasAttachments
-      ? `Content-Type: multipart/mixed; boundary="${topBoundary}"`
-      : `Content-Type: multipart/alternative; boundary="${topBoundary}"`,
+    `Content-Type: ${topContentType}`,
     ``,
   ];
 
@@ -1292,13 +1339,37 @@ function buildSmtpMimePayload(mail: SimpleMailPayload): string {
     `--${boundaryAlt}--`,
   ];
 
-  const bodyLines: string[] = hasAttachments
+  const relatedSection: string[] = hasRelated
     ? [
-        `--${boundaryMixed}`,
+        `--${boundaryRelated}`,
         `Content-Type: multipart/alternative; boundary="${boundaryAlt}"`,
         ``,
         ...altSection,
-        ...(mail.attachments || []).flatMap((att) => [
+        ...inlineAttachments.flatMap((att) => [
+          ``,
+          `--${boundaryRelated}`,
+          `Content-Type: ${att.contentType}; name="${stripHeaderLineBreaks(att.filename)}"`,
+          `Content-Transfer-Encoding: base64`,
+          `Content-ID: <${stripHeaderLineBreaks(att.cid || '')}>`,
+          `X-Attachment-Id: ${stripHeaderLineBreaks(att.cid || '')}`,
+          `Content-Disposition: inline; filename="${stripHeaderLineBreaks(att.filename)}"`,
+          ``,
+          wrapBase64(att.content),
+        ]),
+        ``,
+        `--${boundaryRelated}--`,
+      ]
+    : altSection;
+
+  const bodyLines: string[] = hasMixed
+    ? [
+        `--${boundaryMixed}`,
+        hasRelated
+          ? `Content-Type: multipart/related; type="multipart/alternative"; boundary="${boundaryRelated}"`
+          : `Content-Type: multipart/alternative; boundary="${boundaryAlt}"`,
+        ``,
+        ...relatedSection,
+        ...regularAttachments.flatMap((att) => [
           ``,
           `--${boundaryMixed}`,
           `Content-Type: ${att.contentType}; name="${stripHeaderLineBreaks(att.filename)}"`,
@@ -1310,7 +1381,7 @@ function buildSmtpMimePayload(mail: SimpleMailPayload): string {
         ``,
         `--${boundaryMixed}--`,
       ]
-    : altSection;
+    : relatedSection;
 
   const fullMessage = [...headers, ...bodyLines, ``].join('\r\n');
   // RFC 5321 dot-stuffing for lines starting with '.'
@@ -1536,16 +1607,31 @@ async function dispatchConfirmationEmail(
     smtpFrom,
   } = getEmailTransportConfig();
 
+  const { headerLogoBuffer, footerIconBuffer } = resolveEmailLogoAssets();
+
   if (resendKey) {
     try {
-      const attachments = pdfBuffer
-        ? [
-            {
-              filename: template.attachmentName,
-              content: pdfBuffer.toString('base64'),
-            },
-          ]
-        : [];
+      const attachments: Array<{ filename: string; content: string; content_id?: string }> = [];
+      if (pdfBuffer) {
+        attachments.push({
+          filename: template.attachmentName,
+          content: pdfBuffer.toString('base64'),
+        });
+      }
+      if (headerLogoBuffer) {
+        attachments.push({
+          filename: 'vz-header-logo.png',
+          content: headerLogoBuffer.toString('base64'),
+          content_id: 'vz-header-logo',
+        });
+      }
+      if (footerIconBuffer) {
+        attachments.push({
+          filename: 'vz-footer-icon.png',
+          content: footerIconBuffer.toString('base64'),
+          content_id: 'vz-footer-icon',
+        });
+      }
 
       const emailRes = await fetch('https://api.resend.com/emails', {
         method: 'POST',
@@ -1577,6 +1663,15 @@ async function dispatchConfirmationEmail(
       let adminNotified = false;
       if (adminAlert && adminAlert.toEmail) {
         try {
+          const adminAttachments = headerLogoBuffer
+            ? [
+                {
+                  filename: 'vz-header-logo.png',
+                  content: headerLogoBuffer.toString('base64'),
+                  content_id: 'vz-header-logo',
+                },
+              ]
+            : [];
           const adminRes = await fetch('https://api.resend.com/emails', {
             method: 'POST',
             headers: {
@@ -1590,6 +1685,7 @@ async function dispatchConfirmationEmail(
               subject: adminAlert.subject,
               html: adminAlert.html,
               text: adminAlert.text,
+              attachments: adminAttachments,
             }),
           });
           adminNotified = adminRes.ok;
@@ -1637,6 +1733,34 @@ async function dispatchConfirmationEmail(
         };
       }
 
+      const smtpAttachments: SimpleMailAttachment[] = [];
+      if (pdfBuffer) {
+        smtpAttachments.push({
+          filename: template.attachmentName,
+          content: pdfBuffer,
+          contentType: 'application/pdf',
+          contentDisposition: 'attachment',
+        });
+      }
+      if (headerLogoBuffer) {
+        smtpAttachments.push({
+          filename: 'vz-header-logo.png',
+          content: headerLogoBuffer,
+          contentType: 'image/png',
+          cid: 'vz-header-logo',
+          contentDisposition: 'inline',
+        });
+      }
+      if (footerIconBuffer) {
+        smtpAttachments.push({
+          filename: 'vz-footer-icon.png',
+          content: footerIconBuffer,
+          contentType: 'image/png',
+          cid: 'vz-footer-icon',
+          contentDisposition: 'inline',
+        });
+      }
+
       await transporter.sendMail({
         from: smtpFrom,
         to: `${template.recipientName} <${template.toEmail}>`,
@@ -1644,15 +1768,7 @@ async function dispatchConfirmationEmail(
         subject: template.subject,
         text: template.text,
         html: template.html,
-        attachments: pdfBuffer
-          ? [
-              {
-                filename: template.attachmentName,
-                content: pdfBuffer,
-                contentType: 'application/pdf',
-              },
-            ]
-          : [],
+        attachments: smtpAttachments,
       });
 
       let adminNotified = false;
@@ -1665,6 +1781,17 @@ async function dispatchConfirmationEmail(
             subject: adminAlert.subject,
             text: adminAlert.text,
             html: adminAlert.html,
+            attachments: headerLogoBuffer
+              ? [
+                  {
+                    filename: 'vz-header-logo.png',
+                    content: headerLogoBuffer,
+                    contentType: 'image/png',
+                    cid: 'vz-header-logo',
+                    contentDisposition: 'inline',
+                  },
+                ]
+              : [],
           });
           adminNotified = true;
         } catch (adminErr) {
@@ -1841,7 +1968,7 @@ async function handleLeadEmailSubmission(req: express.Request, res: express.Resp
       toEmail: template.toEmail,
       recipientName: template.recipientName,
       bodyText: template.text,
-      bodyHtml: template.html,
+      bodyHtml: template.previewHtml,
       attachmentName: template.attachmentName,
       pdfAvailable: Boolean(pdfBuffer),
     },
@@ -1928,49 +2055,44 @@ app.post('/api/contact/proposal-eml', (req, res) => {
   });
 
   const pdfBuffer = resolveCompanyProfilePdfBuffer();
-  const boundaryMixed = `----=_Mixed_${Date.now()}`;
-  const boundaryAlt = `----=_Alt_${Date.now()}`;
-  const chunkBase64 = (buf: Buffer) =>
-    buf.toString('base64').replace(/(.{76})/g, '$1\r\n');
-
-  const parts: string[] = [
-    `From: Venture Zone UAE <info@venturezoneuae.com>`,
-    `To: ${template.recipientName} <${template.toEmail}>`,
-    `Subject: ${template.subject}`,
-    `MIME-Version: 1.0`,
-    `Content-Type: multipart/mixed; boundary="${boundaryMixed}"`,
-    ``,
-    `--${boundaryMixed}`,
-    `Content-Type: multipart/alternative; boundary="${boundaryAlt}"`,
-    ``,
-    `--${boundaryAlt}`,
-    `Content-Type: text/plain; charset="UTF-8"`,
-    `Content-Transfer-Encoding: 7bit`,
-    ``,
-    template.text,
-    ``,
-    `--${boundaryAlt}`,
-    `Content-Type: text/html; charset="UTF-8"`,
-    `Content-Transfer-Encoding: 7bit`,
-    ``,
-    template.html,
-    ``,
-    `--${boundaryAlt}--`,
-  ];
-
+  const { headerLogoBuffer, footerIconBuffer } = resolveEmailLogoAssets();
+  const emlAttachments: SimpleMailAttachment[] = [];
   if (pdfBuffer) {
-    parts.push(
-      `--${boundaryMixed}`,
-      `Content-Type: application/pdf; name="venturezoneuae-company-profile.pdf"`,
-      `Content-Disposition: attachment; filename="venturezoneuae-company-profile.pdf"`,
-      `Content-Transfer-Encoding: base64`,
-      ``,
-      chunkBase64(pdfBuffer)
-    );
+    emlAttachments.push({
+      filename: 'venturezoneuae-company-profile.pdf',
+      content: pdfBuffer,
+      contentType: 'application/pdf',
+      contentDisposition: 'attachment',
+    });
+  }
+  if (headerLogoBuffer) {
+    emlAttachments.push({
+      filename: 'vz-header-logo.png',
+      content: headerLogoBuffer,
+      contentType: 'image/png',
+      cid: 'vz-header-logo',
+      contentDisposition: 'inline',
+    });
+  }
+  if (footerIconBuffer) {
+    emlAttachments.push({
+      filename: 'vz-footer-icon.png',
+      content: footerIconBuffer,
+      contentType: 'image/png',
+      cid: 'vz-footer-icon',
+      contentDisposition: 'inline',
+    });
   }
 
-  parts.push(`--${boundaryMixed}--`, ``);
-  const emlContent = parts.join('\r\n');
+  const emlContent = buildSmtpMimePayload({
+    from: 'Venture Zone UAE <info@venturezoneuae.com>',
+    to: `${template.recipientName} <${template.toEmail}>`,
+    replyTo: 'info@venturezoneuae.com',
+    subject: template.subject,
+    text: template.text,
+    html: template.html,
+    attachments: emlAttachments,
+  });
 
   res.setHeader('Content-Type', 'message/rfc822');
   res.setHeader(
