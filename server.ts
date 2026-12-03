@@ -745,7 +745,7 @@ function buildConfirmationEmailTemplate(input: ProposalEmailInput) {
     /\/+$/,
     ''
   );
-  const whiteLogoUrl = `${siteBaseUrl}/assets/aistudio/Venture-Zone-Logos-white_949ee09f.png`;
+  const headerLogoUrl = `${siteBaseUrl}/assets/aistudio/Venture-Zone-Logo-email.png`;
   const iconLogoUrl = `${siteBaseUrl}/assets/aistudio/Logo-icon_e4a5711a.png`;
 
   const html = `<!DOCTYPE html>
@@ -763,19 +763,31 @@ function buildConfirmationEmailTemplate(input: ProposalEmailInput) {
     <tr>
       <td align="center">
         <table role="presentation" width="600" cellspacing="0" cellpadding="0" style="max-width:600px;width:100%;background:#FFFFFF;border:1px solid #E2E8F0;border-radius:16px;overflow:hidden;box-shadow:0 8px 24px rgba(15,23,42,0.06);">
-          <!-- Executive Branded Header with Venture Zone Logo -->
+          <!-- Top Brand Accent Strip -->
           <tr>
-            <td style="background:#0F172A;padding:24px 28px;border-top:4px solid #ff0031;border-bottom:3px solid #00b294;">
+            <td style="padding:0;line-height:0;font-size:0;">
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
+                <tr>
+                  <td width="55%" height="4" style="background:#ff0031;font-size:0;line-height:0;">&nbsp;</td>
+                  <td width="45%" height="4" style="background:#00b294;font-size:0;line-height:0;">&nbsp;</td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <!-- Executive Clean White Header with High-Res Full-Color Venture Zone Logo -->
+          <tr>
+            <td style="background:#FFFFFF;padding:22px 28px;border-bottom:1px solid #E2E8F0;">
               <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
                 <tr>
                   <td align="left" valign="middle">
                     <a href="https://venturezoneuae.com" target="_blank" rel="noopener noreferrer" style="text-decoration:none;display:inline-block;">
-                      <img src="${escapeHtml(whiteLogoUrl)}" alt="Venture Zone UAE" width="120" height="64" style="display:block;border:0;outline:none;text-decoration:none;width:120px;height:64px;color:#FFFFFF;font-size:18px;font-weight:800;" />
+                      <img src="${escapeHtml(headerLogoUrl)}" alt="Venture Zone UAE" width="165" height="50" style="display:block;border:0;outline:none;text-decoration:none;width:165px;height:50px;color:#0F172A;font-size:20px;font-weight:800;" />
                     </a>
                   </td>
                   <td align="right" valign="middle" style="padding-left:12px;">
-                    <span style="display:inline-block;background:#00b294;color:#FFFFFF;font-size:10px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;padding:5px 10px;border-radius:6px;">Confirmed Request</span>
-                    <div style="margin-top:6px;font-size:11px;font-weight:600;color:#CBD5E1;">Dubai Corporate Advisory Desk</div>
+                    <span style="display:inline-block;background:#ECFDF5;border:1px solid #A7F3D0;color:#008A72;font-size:10px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;padding:5px 10px;border-radius:6px;">Confirmed Request</span>
+                    <div style="margin-top:6px;font-size:11px;font-weight:600;color:#475569;">Dubai Corporate Advisory Desk</div>
                   </td>
                 </tr>
               </table>
@@ -1075,7 +1087,7 @@ function buildAdminLeadEmail(
     /\/+$/,
     ''
   );
-  const whiteLogoUrl = `${siteBaseUrl}/assets/aistudio/Venture-Zone-Logos-white_949ee09f.png`;
+  const headerLogoUrl = `${siteBaseUrl}/assets/aistudio/Venture-Zone-Logo-email.png`;
   const waLeadDigits = `${input.countryCode || '971'}${input.whatsappNumber || ''}`.replace(/[^\d]/g, '');
 
   const html = `<!DOCTYPE html>
@@ -1083,17 +1095,27 @@ function buildAdminLeadEmail(
 <body style="margin:0;padding:24px 12px;background:#F1F5F9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,Helvetica,sans-serif;color:#0F172A;">
   <table role="presentation" width="600" cellspacing="0" cellpadding="0" style="max-width:600px;width:100%;margin:0 auto;background:#FFFFFF;border:1px solid #E2E8F0;border-radius:14px;overflow:hidden;box-shadow:0 6px 18px rgba(15,23,42,0.06);">
     <tr>
-      <td style="background:#0F172A;padding:20px 24px;border-top:4px solid #ff0031;border-bottom:3px solid #00b294;">
+      <td style="padding:0;line-height:0;font-size:0;">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
+          <tr>
+            <td width="55%" height="4" style="background:#ff0031;font-size:0;line-height:0;">&nbsp;</td>
+            <td width="45%" height="4" style="background:#00b294;font-size:0;line-height:0;">&nbsp;</td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+    <tr>
+      <td style="background:#FFFFFF;padding:18px 24px;border-bottom:1px solid #E2E8F0;">
         <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
           <tr>
             <td valign="middle">
-              <img src="${escapeHtml(whiteLogoUrl)}" alt="Venture Zone UAE" width="108" height="58" style="display:block;border:0;width:108px;height:58px;color:#FFFFFF;font-size:16px;font-weight:800;" />
+              <img src="${escapeHtml(headerLogoUrl)}" alt="Venture Zone UAE" width="152" height="46" style="display:block;border:0;width:152px;height:46px;color:#0F172A;font-size:18px;font-weight:800;" />
             </td>
             <td align="right" valign="middle">
-              <span style="display:inline-block;background:${input.isGoogleAds ? '#ff0031' : '#00b294'};color:#FFFFFF;font-size:10px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;padding:4px 10px;border-radius:6px;">
+              <span style="display:inline-block;background:${input.isGoogleAds ? '#FFF1F2' : '#ECFDF5'};border:1px solid ${input.isGoogleAds ? '#FECDD3' : '#A7F3D0'};color:${input.isGoogleAds ? '#E11D48' : '#008A72'};font-size:10px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;padding:4px 10px;border-radius:6px;">
                 ${escapeHtml(safeChannel)}${input.isGoogleAds ? ' · Google Ads' : ''}
               </span>
-              <div style="margin-top:5px;font-size:11px;color:#CBD5E1;font-weight:600;">New Website Lead Alert</div>
+              <div style="margin-top:5px;font-size:11px;color:#475569;font-weight:600;">New Website Lead Alert</div>
             </td>
           </tr>
         </table>
