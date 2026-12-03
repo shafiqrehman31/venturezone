@@ -270,6 +270,7 @@ export interface LeadEmailTemplateSummary {
   toEmail: string;
   recipientName: string;
   bodyText: string;
+  bodyHtml?: string;
   attachmentName: string;
   pdfAvailable?: boolean;
 }

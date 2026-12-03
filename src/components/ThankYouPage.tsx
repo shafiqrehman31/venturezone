@@ -31,6 +31,7 @@ export function ThankYouPage({
 }: ThankYouPageProps) {
   const [copiedRef, setCopiedRef] = useState(false);
   const [downloadingEml, setDownloadingEml] = useState(false);
+  const [emailViewMode, setEmailViewMode] = useState<'visual' | 'text'>('visual');
 
   const rawSite = cms.siteName?.trim();
   const brandName = !rawSite || rawSite === 'Meridian Setup' ? 'venturezoneuae.com' : rawSite;
@@ -57,6 +58,7 @@ export function ThankYouPage({
       ? `Your Venture Zone UAE Confirmation & Setup Proposal [Ref: ${data.leadRef}]`
       : 'Your Venture Zone UAE Setup Confirmation');
   const emailBodyText = data?.emailTemplate?.bodyText || fallbackEmailBody;
+  const emailBodyHtml = data?.emailTemplate?.bodyHtml;
   const attachmentName =
     data?.emailTemplate?.attachmentName || 'venturezoneuae-company-profile.pdf';
 
@@ -291,11 +293,54 @@ export function ThankYouPage({
             </div>
 
             <div className="bg-[#FAFAFB]/80 p-6">
-              <div className="rounded-2xl border border-slate-200 bg-white p-5">
-                <pre className="max-h-72 overflow-y-auto whitespace-pre-wrap font-sans text-xs leading-relaxed text-slate-700">
-                  {emailBodyText}
-                </pre>
-              </div>
+              {emailBodyHtml && (
+                <div className="mb-3 flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    Email Preview
+                  </span>
+                  <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-[11px] font-semibold">
+                    <button
+                      type="button"
+                      onClick={() => setEmailViewMode('visual')}
+                      className={`rounded-md px-2.5 py-1 transition-colors ${
+                        emailViewMode === 'visual'
+                          ? 'bg-[#111827] text-white'
+                          : 'text-slate-600 hover:text-[#111827]'
+                      }`}
+                    >
+                      Branded Email
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEmailViewMode('text')}
+                      className={`rounded-md px-2.5 py-1 transition-colors ${
+                        emailViewMode === 'text'
+                          ? 'bg-[#111827] text-white'
+                          : 'text-slate-600 hover:text-[#111827]'
+                      }`}
+                    >
+                      Plain Text
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {emailBodyHtml && emailViewMode === 'visual' ? (
+                <div className="overflow-hidden rounded-2xl border border-slate-200 bg-[#F1F5F9]">
+                  <iframe
+                    title="Branded Confirmation Email Preview"
+                    srcDoc={emailBodyHtml}
+                    sandbox=""
+                    className="h-[460px] w-full border-0 bg-[#F1F5F9]"
+                  />
+                </div>
+              ) : (
+                <div className="rounded-2xl border border-slate-200 bg-white p-5">
+                  <pre className="max-h-72 overflow-y-auto whitespace-pre-wrap font-sans text-xs leading-relaxed text-slate-700">
+                    {emailBodyText}
+                  </pre>
+                </div>
+              )}
 
               <div className="mt-4 flex flex-wrap items-center gap-3">
                 <a

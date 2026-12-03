@@ -672,25 +672,29 @@ function buildConfirmationEmailTemplate(input: ProposalEmailInput) {
 
   const pricingHtmlSection = hasQuoteBreakdown
     ? `
-      <div style="margin:20px 0 8px;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:#008A72;">
-        Your Itemized UAE Setup Breakdown
-      </div>
-      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:0 0 18px;border:1px solid #E2E8F0;border-radius:12px;background:#FAFAFB;">
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:22px 0 0;border-collapse:collapse;">
         <tr>
-          <td style="padding:12px 16px;border-bottom:1px solid #E2E8F0;font-size:13px;color:#334155;">Trade License / Authority Fee (${escapeHtml(safeAuthority)})</td>
-          <td align="right" style="padding:12px 16px;border-bottom:1px solid #E2E8F0;font-size:13px;font-weight:700;color:#111827;white-space:nowrap;">AED ${Number(bd?.licenseFeeAed || 0).toLocaleString()}</td>
+          <td style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:#008A72;padding-bottom:8px;">
+            Itemized UAE Setup Cost Breakdown
+          </td>
         </tr>
+      </table>
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:0 0 22px;border:1px solid #E2E8F0;border-radius:12px;overflow:hidden;border-collapse:separate;background:#FFFFFF;">
         <tr>
+          <td style="padding:12px 16px;border-bottom:1px solid #E2E8F0;font-size:13px;color:#334155;">Trade License / Authority Fee <span style="color:#64748B;font-size:12px;">(${escapeHtml(safeAuthority)})</span></td>
+          <td align="right" style="padding:12px 16px;border-bottom:1px solid #E2E8F0;font-size:13px;font-weight:700;color:#0F172A;white-space:nowrap;">AED ${Number(bd?.licenseFeeAed || 0).toLocaleString()}</td>
+        </tr>
+        <tr style="background:#FAFAFB;">
           <td style="padding:12px 16px;border-bottom:1px solid #E2E8F0;font-size:13px;color:#334155;">Establishment Card, E-Channel &amp; Service Fee</td>
-          <td align="right" style="padding:12px 16px;border-bottom:1px solid #E2E8F0;font-size:13px;font-weight:700;color:#111827;white-space:nowrap;">AED ${Number(bd?.establishmentCardAed || 0).toLocaleString()}</td>
+          <td align="right" style="padding:12px 16px;border-bottom:1px solid #E2E8F0;font-size:13px;font-weight:700;color:#0F172A;white-space:nowrap;">AED ${Number(bd?.establishmentCardAed || 0).toLocaleString()}</td>
         </tr>
         <tr>
-          <td style="padding:12px 16px;border-bottom:1px solid #E2E8F0;font-size:13px;color:#334155;">Visa Allocation (${Number(input.visaCount ?? 0)} Visa)</td>
-          <td align="right" style="padding:12px 16px;border-bottom:1px solid #E2E8F0;font-size:13px;font-weight:700;color:#111827;white-space:nowrap;">AED ${Number(bd?.visaAllocationAed || 0).toLocaleString()}</td>
+          <td style="padding:12px 16px;border-bottom:1px solid #E2E8F0;font-size:13px;color:#334155;">Visa Allocation (${Number(input.visaCount ?? 0)} Residence Visa)</td>
+          <td align="right" style="padding:12px 16px;border-bottom:1px solid #E2E8F0;font-size:13px;font-weight:700;color:#0F172A;white-space:nowrap;">AED ${Number(bd?.visaAllocationAed || 0).toLocaleString()}</td>
         </tr>
-        <tr>
-          <td style="padding:12px 16px;border-bottom:1px solid #E2E8F0;font-size:13px;color:#334155;">Medical &amp; Emirates ID Typing</td>
-          <td align="right" style="padding:12px 16px;border-bottom:1px solid #E2E8F0;font-size:13px;font-weight:700;color:#111827;white-space:nowrap;">AED ${Number(bd?.emiratesIdMedicalAed || 0).toLocaleString()}</td>
+        <tr style="background:#FAFAFB;">
+          <td style="padding:12px 16px;border-bottom:1px solid #E2E8F0;font-size:13px;color:#334155;">Medical Fitness &amp; Emirates ID Typing</td>
+          <td align="right" style="padding:12px 16px;border-bottom:1px solid #E2E8F0;font-size:13px;font-weight:700;color:#0F172A;white-space:nowrap;">AED ${Number(bd?.emiratesIdMedicalAed || 0).toLocaleString()}</td>
         </tr>
         <tr>
           <td style="padding:12px 16px;border-bottom:1px solid #E2E8F0;font-size:13px;color:#334155;">Corporate Bank KYC Pre-Vetting</td>
@@ -700,97 +704,267 @@ function buildConfirmationEmailTemplate(input: ProposalEmailInput) {
               : `AED ${Number(bd?.bankSupportFeeAed || 0).toLocaleString()}`
           }</td>
         </tr>
-        <tr>
-          <td style="padding:14px 16px;font-size:14px;font-weight:700;color:#111827;">Total Estimated Setup</td>
-          <td align="right" style="padding:14px 16px;font-size:16px;font-weight:800;color:#ff0031;white-space:nowrap;">AED ${totalAed.toLocaleString()} <span style="display:block;font-size:11px;font-weight:500;color:#64748B;">Approx. USD $${totalUsd.toLocaleString()}</span></td>
+        <tr style="background:#0F172A;">
+          <td style="padding:15px 16px;font-size:14px;font-weight:700;color:#FFFFFF;">Total Estimated Setup Investment</td>
+          <td align="right" style="padding:15px 16px;font-size:17px;font-weight:800;color:#FFFFFF;white-space:nowrap;">AED ${totalAed.toLocaleString()} <span style="display:block;font-size:11px;font-weight:600;color:#00b294;">Approx. USD $${totalUsd.toLocaleString()}</span></td>
         </tr>
       </table>`
     : `
-      <div style="margin:20px 0 8px;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:#008A72;">
-        Transparent UAE Setup Packages
-      </div>
-      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:0 0 18px;border:1px solid #E2E8F0;border-radius:12px;background:#FAFAFB;">
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:22px 0 0;border-collapse:collapse;">
         <tr>
-          <td style="padding:14px 16px;border-bottom:1px solid #E2E8F0;font-size:13px;">
-            <strong style="color:#111827;">0-Visa UAE Free Zone License</strong><br/>
-            <span style="color:#64748B;">Gov/Authority AED ${Math.max(1000, zeroPrice - 799).toLocaleString()} + Service AED 799</span>
+          <td style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:#008A72;padding-bottom:8px;">
+            Transparent UAE Setup Packages (Authority vs. Service Split)
           </td>
-          <td align="right" style="padding:14px 16px;border-bottom:1px solid #E2E8F0;font-size:14px;font-weight:700;color:#ff0031;white-space:nowrap;">AED ${zeroPrice.toLocaleString()}</td>
         </tr>
+      </table>
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:0 0 22px;border:1px solid #E2E8F0;border-radius:12px;overflow:hidden;border-collapse:separate;background:#FFFFFF;">
         <tr>
           <td style="padding:14px 16px;border-bottom:1px solid #E2E8F0;font-size:13px;">
-            <strong style="color:#111827;">1-Visa Free Zone (All-Inclusive)</strong><br/>
-            <span style="color:#64748B;">Gov/Authority AED ${Math.max(4150, onePrice - 1750).toLocaleString()} + Service AED 1,750 · Visa + EID + Bank KYC</span>
+            <strong style="color:#0F172A;">0-Visa UAE Free Zone License</strong><br/>
+            <span style="color:#64748B;font-size:12px;">Gov/Authority AED ${Math.max(1000, zeroPrice - 799).toLocaleString()} + Venture Zone Service AED 799</span>
           </td>
-          <td align="right" style="padding:14px 16px;border-bottom:1px solid #E2E8F0;font-size:14px;font-weight:700;color:#ff0031;white-space:nowrap;">AED ${onePrice.toLocaleString()}</td>
+          <td align="right" style="padding:14px 16px;border-bottom:1px solid #E2E8F0;font-size:15px;font-weight:800;color:#ff0031;white-space:nowrap;">AED ${zeroPrice.toLocaleString()}</td>
+        </tr>
+        <tr style="background:#FAFAFB;">
+          <td style="padding:14px 16px;border-bottom:1px solid #E2E8F0;font-size:13px;">
+            <strong style="color:#0F172A;">1-Visa Free Zone (All-Inclusive)</strong><br/>
+            <span style="color:#64748B;font-size:12px;">Gov/Authority AED ${Math.max(4150, onePrice - 1750).toLocaleString()} + Service AED 1,750 · Visa + EID + Bank KYC</span>
+          </td>
+          <td align="right" style="padding:14px 16px;border-bottom:1px solid #E2E8F0;font-size:15px;font-weight:800;color:#ff0031;white-space:nowrap;">AED ${onePrice.toLocaleString()}</td>
         </tr>
         <tr>
           <td style="padding:14px 16px;font-size:13px;">
-            <strong style="color:#111827;">Dubai Mainland Instant Setup (DET)</strong><br/>
-            <span style="color:#64748B;">Gov/Authority AED ${Math.max(4000, mainlandPrice - 1800).toLocaleString()} + Service AED 1,800 · Full UAE Market + 1 Visa</span>
+            <strong style="color:#0F172A;">Dubai Mainland Instant Setup (DET)</strong><br/>
+            <span style="color:#64748B;font-size:12px;">Gov/Authority AED ${Math.max(4000, mainlandPrice - 1800).toLocaleString()} + Service AED 1,800 · Full UAE Market + 1 Visa</span>
           </td>
-          <td align="right" style="padding:14px 16px;font-size:14px;font-weight:700;color:#ff0031;white-space:nowrap;">AED ${mainlandPrice.toLocaleString()}</td>
+          <td align="right" style="padding:14px 16px;font-size:15px;font-weight:800;color:#ff0031;white-space:nowrap;">AED ${mainlandPrice.toLocaleString()}</td>
         </tr>
       </table>`;
 
+  const siteBaseUrl = (cleanEnvValue(process.env.PUBLIC_SITE_URL) || 'https://venturezoneuae.com').replace(
+    /\/+$/,
+    ''
+  );
+  const whiteLogoUrl = `${siteBaseUrl}/assets/aistudio/Venture-Zone-Logos-white_949ee09f.png`;
+  const iconLogoUrl = `${siteBaseUrl}/assets/aistudio/Logo-icon_e4a5711a.png`;
+
   const html = `<!DOCTYPE html>
 <html lang="en">
-<body style="margin:0;padding:0;background-color:#FAFAFB;font-family:Arial,Helvetica,sans-serif;color:#1E293B;">
-  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="padding:28px 16px;background-color:#FAFAFB;">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>${escapeHtml(subject)}</title>
+</head>
+<body style="margin:0;padding:0;background-color:#F1F5F9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,Helvetica,sans-serif;color:#1E293B;-webkit-font-smoothing:antialiased;">
+  <div style="display:none;max-height:0;overflow:hidden;mso-hide:all;font-size:1px;line-height:1px;color:#F1F5F9;">
+    Your Venture Zone UAE setup confirmation${safeLeadRef ? ` (${escapeHtml(safeLeadRef)})` : ''}, transparent fee breakdown &amp; Company Profile PDF are ready inside.
+  </div>
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="padding:28px 12px;background-color:#F1F5F9;">
     <tr>
       <td align="center">
-        <table role="presentation" width="600" cellspacing="0" cellpadding="0" style="max-width:600px;width:100%;background:#FFFFFF;border:1px solid #E2E8F0;border-radius:16px;overflow:hidden;">
+        <table role="presentation" width="600" cellspacing="0" cellpadding="0" style="max-width:600px;width:100%;background:#FFFFFF;border:1px solid #E2E8F0;border-radius:16px;overflow:hidden;box-shadow:0 8px 24px rgba(15,23,42,0.06);">
+          <!-- Executive Branded Header with Venture Zone Logo -->
           <tr>
-            <td style="background:#111827;padding:24px 28px;border-bottom:4px solid #ff0031;">
-              <div style="font-size:19px;font-weight:800;color:#FFFFFF;letter-spacing:-0.01em;">venturezoneuae.com</div>
-              <div style="margin-top:4px;font-size:12px;color:#00b294;font-weight:700;">CONFIRMED · UAE COMPANY FORMATION PROPOSAL &amp; PROFILE</div>
+            <td style="background:#0F172A;padding:24px 28px;border-top:4px solid #ff0031;border-bottom:3px solid #00b294;">
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
+                <tr>
+                  <td align="left" valign="middle">
+                    <a href="https://venturezoneuae.com" target="_blank" rel="noopener noreferrer" style="text-decoration:none;display:inline-block;">
+                      <img src="${escapeHtml(whiteLogoUrl)}" alt="Venture Zone UAE" width="120" height="64" style="display:block;border:0;outline:none;text-decoration:none;width:120px;height:64px;color:#FFFFFF;font-size:18px;font-weight:800;" />
+                    </a>
+                  </td>
+                  <td align="right" valign="middle" style="padding-left:12px;">
+                    <span style="display:inline-block;background:#00b294;color:#FFFFFF;font-size:10px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;padding:5px 10px;border-radius:6px;">Confirmed Request</span>
+                    <div style="margin-top:6px;font-size:11px;font-weight:600;color:#CBD5E1;">Dubai Corporate Advisory Desk</div>
+                  </td>
+                </tr>
+              </table>
             </td>
           </tr>
+
+          <!-- Main Body -->
           <tr>
-            <td style="padding:28px;">
-              <p style="margin:0 0 12px;font-size:16px;font-weight:700;color:#111827;">Dear ${escapeHtml(safeName)},</p>
-              <p style="margin:0 0 16px;font-size:14px;line-height:1.6;color:#334155;">
-                Thank you for submitting your UAE company setup inquiry with <strong>venturezoneuae.com</strong>.
-                Your request is confirmed and assigned to our Dubai advisory desk, and our official <strong>Company Profile PDF</strong> (<code>venturezoneuae-company-profile.pdf</code>) is attached.
+            <td style="padding:28px 28px 10px;">
+              <p style="margin:0 0 10px;font-size:19px;font-weight:800;color:#0F172A;letter-spacing:-0.01em;">
+                Dear ${escapeHtml(safeName)},
               </p>
-              ${
-                safeLeadRef
-                  ? `<div style="margin:0 0 18px;padding:12px 16px;border-radius:10px;background:#111827;color:#FFFFFF;font-size:13px;">
-                      <span style="color:#94A3B8;">Reference Code:</span> <strong style="font-family:monospace;font-size:14px;color:#00b294;">${escapeHtml(safeLeadRef)}</strong>
-                    </div>`
-                  : ''
-              }
+              <p style="margin:0 0 20px;font-size:14px;line-height:1.65;color:#334155;">
+                Thank you for choosing <strong style="color:#0F172A;">Venture Zone UAE</strong>. Your company formation inquiry has been confirmed and assigned to a dedicated senior formation specialist in Dubai. Our official <strong style="color:#0F172A;">Company Profile &amp; Process Booklet PDF</strong> is attached directly to this email.
+              </p>
+
+              <!-- Key Summary KPI Strip -->
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:0 0 18px;border:1px solid #E2E8F0;border-radius:12px;background:#F8FAFC;overflow:hidden;">
+                <tr>
+                  ${
+                    safeLeadRef
+                      ? `<td style="padding:14px 16px;border-right:1px solid #E2E8F0;vertical-align:top;">
+                          <div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:#64748B;">Reference ID</div>
+                          <div style="margin-top:4px;font-family:monospace;font-size:14px;font-weight:800;color:#008A72;">${escapeHtml(safeLeadRef)}</div>
+                        </td>`
+                      : ''
+                  }
+                  <td style="padding:14px 16px;border-right:1px solid #E2E8F0;vertical-align:top;">
+                    <div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:#64748B;">Jurisdiction</div>
+                    <div style="margin-top:4px;font-size:13px;font-weight:700;color:#0F172A;">${escapeHtml(safeJurisdiction)}</div>
+                  </td>
+                  <td style="padding:14px 16px;vertical-align:top;">
+                    <div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:#64748B;">${totalAed > 0 ? 'Estimated Total' : 'Priority Desk'}</div>
+                    <div style="margin-top:4px;font-size:13px;font-weight:800;color:${totalAed > 0 ? '#ff0031' : '#0F172A'};">${totalAed > 0 ? `AED ${totalAed.toLocaleString()}` : '15–30 Min Callback'}</div>
+                  </td>
+                </tr>
+              </table>
+
+              <!-- Pricing / Packages Table -->
               ${pricingHtmlSection}
-              <div style="margin:18px 0;padding:14px 16px;border-left:4px solid #00b294;background:#F0FDFA;border-radius:8px;font-size:13px;line-height:1.6;color:#111827;">
-                <strong>Your Confirmed Submission</strong><br/>
-                Name: ${escapeHtml(safeName)}<br/>
-                Email: ${escapeHtml(safeEmail)}<br/>
-                WhatsApp: ${escapeHtml(safePhone)}<br/>
-                Jurisdiction: ${escapeHtml(safeJurisdiction)}<br/>
-                Service / Package: ${escapeHtml(safeService)}
-                ${safeActivity ? `<br/>Business Activity: ${escapeHtml(safeActivity)}` : ''}
-                ${safeMsg ? `<br/>Notes: ${escapeHtml(safeMsg)}` : ''}
-              </div>
-              <div style="margin:18px 0;padding:16px;border:1px solid #E2E8F0;border-radius:12px;background:#FFFFFF;">
-                <div style="font-size:13px;font-weight:700;color:#111827;margin-bottom:8px;">What Happens Next</div>
-                <ol style="margin:0;padding-left:18px;font-size:13px;line-height:1.6;color:#475569;">
-                  <li><strong>Advisor Outreach (15–30 mins):</strong> Your dedicated specialist confirms business activity &amp; authority availability on WhatsApp.</li>
-                  <li><strong>48-Hour E-License Issue:</strong> Remote KYC filing &amp; digital Trade License issuance without visiting Dubai first.</li>
-                  <li><strong>Emirates ID &amp; Bank Onboarding:</strong> 3-day Dubai biometrics support &amp; Wio/Mashreq KYC pre-vetting.</li>
-                </ol>
-              </div>
-              <div style="margin:22px 0 8px;text-align:center;">
-                <a href="https://venturezoneuae.com/#tracker" style="display:inline-block;background:#ff0031;color:#FFFFFF;text-decoration:none;font-size:13px;font-weight:700;padding:12px 22px;border-radius:10px;">
-                  Track Your Application Online
-                </a>
-              </div>
+
+              <!-- Confirmed Submission Details -->
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:0 0 20px;border:1px solid #E2E8F0;border-left:4px solid #00b294;border-radius:10px;background:#F8FAFC;">
+                <tr>
+                  <td style="padding:16px 18px;">
+                    <div style="font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:0.06em;color:#0F172A;margin-bottom:10px;">
+                      Your Confirmed Submission Details
+                    </div>
+                    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="font-size:13px;line-height:1.55;">
+                      <tr>
+                        <td width="135" style="padding:3px 0;color:#64748B;font-weight:600;vertical-align:top;">Full Name</td>
+                        <td style="padding:3px 0;color:#0F172A;font-weight:700;">${escapeHtml(safeName)}</td>
+                      </tr>
+                      <tr>
+                        <td width="135" style="padding:3px 0;color:#64748B;font-weight:600;vertical-align:top;">Email</td>
+                        <td style="padding:3px 0;color:#0F172A;">${escapeHtml(safeEmail)}</td>
+                      </tr>
+                      <tr>
+                        <td width="135" style="padding:3px 0;color:#64748B;font-weight:600;vertical-align:top;">WhatsApp</td>
+                        <td style="padding:3px 0;color:#0F172A;font-weight:600;">${escapeHtml(safePhone)}</td>
+                      </tr>
+                      <tr>
+                        <td width="135" style="padding:3px 0;color:#64748B;font-weight:600;vertical-align:top;">Jurisdiction</td>
+                        <td style="padding:3px 0;color:#0F172A;">${escapeHtml(safeJurisdiction)}</td>
+                      </tr>
+                      <tr>
+                        <td width="135" style="padding:3px 0;color:#64748B;font-weight:600;vertical-align:top;">Package / Service</td>
+                        <td style="padding:3px 0;color:#0F172A;font-weight:600;">${escapeHtml(safeService)}</td>
+                      </tr>
+                      ${
+                        safeActivity
+                          ? `<tr>
+                              <td width="135" style="padding:3px 0;color:#64748B;font-weight:600;vertical-align:top;">Business Activity</td>
+                              <td style="padding:3px 0;color:#0F172A;">${escapeHtml(safeActivity)}</td>
+                            </tr>`
+                          : ''
+                      }
+                      ${
+                        safeMsg
+                          ? `<tr>
+                              <td width="135" style="padding:3px 0;color:#64748B;font-weight:600;vertical-align:top;">Founder Notes</td>
+                              <td style="padding:3px 0;color:#334155;">${escapeHtml(safeMsg)}</td>
+                            </tr>`
+                          : ''
+                      }
+                    </table>
+                  </td>
+                </tr>
+              </table>
+
+              <!-- Attached Company Profile Callout -->
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:0 0 20px;border:1px solid #A7F3D0;border-radius:10px;background:#ECFDF5;">
+                <tr>
+                  <td style="padding:12px 16px;font-size:13px;line-height:1.5;color:#065F46;">
+                    <strong>Attached Document:</strong> <code>venturezoneuae-company-profile.pdf</code> — Complete UAE Free Zone &amp; Mainland licensing comparison, timeline, and corporate banking overview.
+                    <a href="https://venturezoneuae.com/company-profile.pdf" target="_blank" rel="noopener noreferrer" style="color:#008A72;font-weight:700;text-decoration:underline;margin-left:4px;">View Online</a>
+                  </td>
+                </tr>
+              </table>
+
+              <!-- 3-Step Execution Timeline -->
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:0 0 22px;border:1px solid #E2E8F0;border-radius:12px;background:#FFFFFF;">
+                <tr>
+                  <td style="padding:18px 18px 8px;">
+                    <div style="font-size:13px;font-weight:800;color:#0F172A;margin-bottom:14px;">What Happens Next</div>
+
+                    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-bottom:12px;">
+                      <tr>
+                        <td width="34" valign="top">
+                          <span style="display:inline-block;width:24px;height:24px;line-height:24px;text-align:center;border-radius:6px;background:#ff0031;color:#FFFFFF;font-size:11px;font-weight:800;">01</span>
+                        </td>
+                        <td valign="top" style="font-size:13px;line-height:1.5;color:#334155;">
+                          <strong style="color:#0F172A;">Advisor Verification (15–30 mins)</strong><br/>
+                          Your dedicated specialist confirms business activity eligibility and trade name availability on WhatsApp.
+                        </td>
+                      </tr>
+                    </table>
+
+                    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-bottom:12px;">
+                      <tr>
+                        <td width="34" valign="top">
+                          <span style="display:inline-block;width:24px;height:24px;line-height:24px;text-align:center;border-radius:6px;background:#00b294;color:#FFFFFF;font-size:11px;font-weight:800;">02</span>
+                        </td>
+                        <td valign="top" style="font-size:13px;line-height:1.5;color:#334155;">
+                          <strong style="color:#0F172A;">48-Hour Remote E-License Filing</strong><br/>
+                          Remote KYC review &amp; digital Trade License issuance completed before you travel to Dubai.
+                        </td>
+                      </tr>
+                    </table>
+
+                    <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
+                      <tr>
+                        <td width="34" valign="top">
+                          <span style="display:inline-block;width:24px;height:24px;line-height:24px;text-align:center;border-radius:6px;background:#0F172A;color:#FFFFFF;font-size:11px;font-weight:800;">03</span>
+                        </td>
+                        <td valign="top" style="font-size:13px;line-height:1.5;color:#334155;">
+                          <strong style="color:#0F172A;">Emirates ID &amp; Corporate Bank Onboarding</strong><br/>
+                          3-day VIP biometrics coordination in Dubai plus Wio Business, Mashreq NeoBiz &amp; RAKBANK KYC pre-vetting.
+                        </td>
+                      </tr>
+                    </table>
+                  </td>
+                </tr>
+              </table>
+
+              <!-- Dual Primary & Secondary CTA Buttons -->
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:6px 0 22px;">
+                <tr>
+                  <td align="center">
+                    <table role="presentation" cellspacing="0" cellpadding="0" style="display:inline-table;">
+                      <tr>
+                        <td style="padding:4px 6px;">
+                          <a href="https://venturezoneuae.com/#tracker" target="_blank" rel="noopener noreferrer" style="display:inline-block;background:#ff0031;color:#FFFFFF;text-decoration:none;font-size:13px;font-weight:700;padding:13px 22px;border-radius:10px;">
+                            Track Your Application Live &rarr;
+                          </a>
+                        </td>
+                        <td style="padding:4px 6px;">
+                          <a href="https://wa.me/971504829100" target="_blank" rel="noopener noreferrer" style="display:inline-block;background:#00b294;color:#FFFFFF;text-decoration:none;font-size:13px;font-weight:700;padding:13px 20px;border-radius:10px;">
+                            WhatsApp Advisory Desk
+                          </a>
+                        </td>
+                      </tr>
+                    </table>
+                  </td>
+                </tr>
+              </table>
             </td>
           </tr>
+
+          <!-- Executive Dubai Office Signature & Compliance Footer -->
           <tr>
-            <td style="background:#F8FAFC;padding:18px 28px;border-top:1px solid #E2E8F0;font-size:12px;line-height:1.5;color:#64748B;">
-              <strong style="color:#111827;">Venture Zone Corporate Advisory Desk</strong><br/>
-              Email: info@venturezoneuae.com &nbsp;|&nbsp; Web: https://venturezoneuae.com<br/>
-              <span style="font-size:11px;color:#94A3B8;">Corporate bank accounts remain subject to issuing bank KYC/AML approval. Official UAE authority fees remain subject to regulatory schedules.</span>
+            <td style="background:#F8FAFC;padding:22px 28px;border-top:1px solid #E2E8F0;">
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
+                <tr>
+                  <td width="42" valign="top">
+                    <img src="${escapeHtml(iconLogoUrl)}" alt="Venture Zone" width="32" height="32" style="display:block;border:0;border-radius:6px;width:32px;height:32px;" />
+                  </td>
+                  <td valign="top" style="font-size:12px;line-height:1.55;color:#475569;">
+                    <strong style="color:#0F172A;font-size:13px;">Venture Zone Corporate Advisory Desk</strong><br/>
+                    Boulevard Plaza Tower 1, Level 14, Downtown Dubai, UAE<br/>
+                    WhatsApp / Tel: <a href="tel:+971504829100" style="color:#0F172A;text-decoration:none;font-weight:600;">+971 50 482 9100</a> &nbsp;&middot;&nbsp;
+                    Email: <a href="mailto:info@venturezoneuae.com" style="color:#008A72;text-decoration:none;font-weight:600;">info@venturezoneuae.com</a> &nbsp;&middot;&nbsp;
+                    <a href="https://venturezoneuae.com" style="color:#0F172A;text-decoration:none;font-weight:600;">venturezoneuae.com</a>
+                  </td>
+                </tr>
+              </table>
+              <div style="margin-top:14px;padding-top:12px;border-top:1px solid #E2E8F0;font-size:11px;line-height:1.5;color:#94A3B8;">
+                8+ Years in Dubai &nbsp;&middot;&nbsp; 100% Foreign Ownership Filing &nbsp;&middot;&nbsp; Corporate bank accounts remain subject to issuing bank KYC/AML approval and official UAE authority fee schedules.
+              </div>
             </td>
           </tr>
         </table>
@@ -897,34 +1071,102 @@ function buildAdminLeadEmail(
     ...(safeMsg ? [`Notes: ${safeMsg}`] : []),
   ].join('\n');
 
+  const siteBaseUrl = (cleanEnvValue(process.env.PUBLIC_SITE_URL) || 'https://venturezoneuae.com').replace(
+    /\/+$/,
+    ''
+  );
+  const whiteLogoUrl = `${siteBaseUrl}/assets/aistudio/Venture-Zone-Logos-white_949ee09f.png`;
+  const waLeadDigits = `${input.countryCode || '971'}${input.whatsappNumber || ''}`.replace(/[^\d]/g, '');
+
   const html = `<!DOCTYPE html>
 <html lang="en">
-<body style="margin:0;padding:20px;background:#F8FAFC;font-family:Arial,Helvetica,sans-serif;color:#111827;">
-  <table role="presentation" width="600" cellspacing="0" cellpadding="0" style="max-width:600px;width:100%;margin:0 auto;background:#FFFFFF;border:1px solid #E2E8F0;border-radius:14px;overflow:hidden;">
+<body style="margin:0;padding:24px 12px;background:#F1F5F9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,Helvetica,sans-serif;color:#0F172A;">
+  <table role="presentation" width="600" cellspacing="0" cellpadding="0" style="max-width:600px;width:100%;margin:0 auto;background:#FFFFFF;border:1px solid #E2E8F0;border-radius:14px;overflow:hidden;box-shadow:0 6px 18px rgba(15,23,42,0.06);">
     <tr>
-      <td style="background:#111827;padding:18px 24px;border-bottom:4px solid #00b294;">
-        <div style="font-size:15px;font-weight:800;color:#FFFFFF;">New Website Lead · venturezoneuae.com</div>
-        <div style="margin-top:4px;font-size:12px;color:#00b294;font-weight:700;">Channel: ${escapeHtml(safeChannel)}${input.isGoogleAds ? ' · Google Ads Key Event' : ''}</div>
+      <td style="background:#0F172A;padding:20px 24px;border-top:4px solid #ff0031;border-bottom:3px solid #00b294;">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
+          <tr>
+            <td valign="middle">
+              <img src="${escapeHtml(whiteLogoUrl)}" alt="Venture Zone UAE" width="108" height="58" style="display:block;border:0;width:108px;height:58px;color:#FFFFFF;font-size:16px;font-weight:800;" />
+            </td>
+            <td align="right" valign="middle">
+              <span style="display:inline-block;background:${input.isGoogleAds ? '#ff0031' : '#00b294'};color:#FFFFFF;font-size:10px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;padding:4px 10px;border-radius:6px;">
+                ${escapeHtml(safeChannel)}${input.isGoogleAds ? ' · Google Ads' : ''}
+              </span>
+              <div style="margin-top:5px;font-size:11px;color:#CBD5E1;font-weight:600;">New Website Lead Alert</div>
+            </td>
+          </tr>
+        </table>
       </td>
     </tr>
     <tr>
-      <td style="padding:22px 24px;font-size:13px;line-height:1.65;">
-        <p style="margin:0 0 12px;"><strong>Name:</strong> ${escapeHtml(safeName)}<br/>
-        <strong>Email:</strong> <a href="mailto:${escapeHtml(safeEmail)}">${escapeHtml(safeEmail)}</a><br/>
-        <strong>WhatsApp:</strong> ${escapeHtml(safePhone)}<br/>
-        <strong>Form:</strong> ${escapeHtml(safeFormName)}${safeLeadRef ? `<br/><strong>Reference ID:</strong> <code>${escapeHtml(safeLeadRef)}</code>` : ''}<br/>
-        <strong>Jurisdiction:</strong> ${escapeHtml(safeJurisdiction)}<br/>
-        <strong>Service / Package:</strong> ${escapeHtml(safeService)}${
-          totalAed > 0 ? `<br/><strong>Estimated Value:</strong> AED ${totalAed.toLocaleString()}` : ''
-        }${
-          input.businessActivity ? `<br/><strong>Business Activity:</strong> ${escapeHtml(input.businessActivity)}` : ''
-        }${
-          input.gclid ? `<br/><strong>GCLID:</strong> <code>${escapeHtml(input.gclid)}</code>` : ''
-        }${
-          input.utmCampaign ? `<br/><strong>Campaign:</strong> ${escapeHtml(input.utmCampaign)}` : ''
-        }${
-          safeMsg ? `<br/><strong>Notes:</strong> ${escapeHtml(safeMsg)}` : ''
-        }</p>
+      <td style="padding:24px;">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border:1px solid #E2E8F0;border-radius:10px;background:#F8FAFC;font-size:13px;line-height:1.6;">
+          <tr>
+            <td width="150" style="padding:10px 14px;border-bottom:1px solid #E2E8F0;color:#64748B;font-weight:600;">Full Name</td>
+            <td style="padding:10px 14px;border-bottom:1px solid #E2E8F0;color:#0F172A;font-weight:700;">${escapeHtml(safeName)}</td>
+          </tr>
+          <tr>
+            <td width="150" style="padding:10px 14px;border-bottom:1px solid #E2E8F0;color:#64748B;font-weight:600;">Email</td>
+            <td style="padding:10px 14px;border-bottom:1px solid #E2E8F0;"><a href="mailto:${escapeHtml(safeEmail)}" style="color:#008A72;font-weight:600;">${escapeHtml(safeEmail)}</a></td>
+          </tr>
+          <tr>
+            <td width="150" style="padding:10px 14px;border-bottom:1px solid #E2E8F0;color:#64748B;font-weight:600;">WhatsApp</td>
+            <td style="padding:10px 14px;border-bottom:1px solid #E2E8F0;color:#0F172A;font-weight:700;">${escapeHtml(safePhone)}</td>
+          </tr>
+          <tr>
+            <td width="150" style="padding:10px 14px;border-bottom:1px solid #E2E8F0;color:#64748B;font-weight:600;">Form &amp; Ref</td>
+            <td style="padding:10px 14px;border-bottom:1px solid #E2E8F0;color:#0F172A;">${escapeHtml(safeFormName)}${safeLeadRef ? ` &nbsp;·&nbsp; <code style="color:#008A72;font-weight:700;">${escapeHtml(safeLeadRef)}</code>` : ''}</td>
+          </tr>
+          <tr>
+            <td width="150" style="padding:10px 14px;border-bottom:1px solid #E2E8F0;color:#64748B;font-weight:600;">Jurisdiction</td>
+            <td style="padding:10px 14px;border-bottom:1px solid #E2E8F0;color:#0F172A;">${escapeHtml(safeJurisdiction)}</td>
+          </tr>
+          <tr>
+            <td width="150" style="padding:10px 14px;border-bottom:1px solid #E2E8F0;color:#64748B;font-weight:600;">Service / Package</td>
+            <td style="padding:10px 14px;border-bottom:1px solid #E2E8F0;color:#0F172A;font-weight:600;">${escapeHtml(safeService)}</td>
+          </tr>
+          ${
+            totalAed > 0
+              ? `<tr>
+                  <td width="150" style="padding:10px 14px;border-bottom:1px solid #E2E8F0;color:#64748B;font-weight:600;">Estimated Value</td>
+                  <td style="padding:10px 14px;border-bottom:1px solid #E2E8F0;color:#ff0031;font-weight:800;">AED ${totalAed.toLocaleString()}</td>
+                </tr>`
+              : ''
+          }
+          ${
+            input.businessActivity
+              ? `<tr>
+                  <td width="150" style="padding:10px 14px;border-bottom:1px solid #E2E8F0;color:#64748B;font-weight:600;">Business Activity</td>
+                  <td style="padding:10px 14px;border-bottom:1px solid #E2E8F0;color:#0F172A;">${escapeHtml(input.businessActivity)}</td>
+                </tr>`
+              : ''
+          }
+          ${
+            input.gclid || input.utmCampaign
+              ? `<tr>
+                  <td width="150" style="padding:10px 14px;border-bottom:1px solid #E2E8F0;color:#64748B;font-weight:600;">Ads Attribution</td>
+                  <td style="padding:10px 14px;border-bottom:1px solid #E2E8F0;color:#0F172A;">${input.utmCampaign ? `Campaign: ${escapeHtml(input.utmCampaign)} ` : ''}${input.gclid ? `GCLID: <code>${escapeHtml(input.gclid)}</code>` : ''}</td>
+                </tr>`
+              : ''
+          }
+          ${
+            safeMsg
+              ? `<tr>
+                  <td width="150" style="padding:10px 14px;color:#64748B;font-weight:600;">Founder Notes</td>
+                  <td style="padding:10px 14px;color:#334155;">${escapeHtml(safeMsg)}</td>
+                </tr>`
+              : ''
+          }
+        </table>
+        <div style="margin-top:18px;text-align:center;">
+          ${
+            waLeadDigits.length >= 6
+              ? `<a href="https://wa.me/${escapeHtml(waLeadDigits)}" target="_blank" rel="noopener noreferrer" style="display:inline-block;background:#00b294;color:#FFFFFF;text-decoration:none;font-size:12px;font-weight:700;padding:10px 18px;border-radius:8px;margin:0 4px;">WhatsApp Client Now</a>`
+              : ''
+          }
+          <a href="mailto:${escapeHtml(safeEmail)}" style="display:inline-block;background:#0F172A;color:#FFFFFF;text-decoration:none;font-size:12px;font-weight:700;padding:10px 18px;border-radius:8px;margin:0 4px;">Reply via Email</a>
+        </div>
       </td>
     </tr>
   </table>
@@ -1577,6 +1819,7 @@ async function handleLeadEmailSubmission(req: express.Request, res: express.Resp
       toEmail: template.toEmail,
       recipientName: template.recipientName,
       bodyText: template.text,
+      bodyHtml: template.html,
       attachmentName: template.attachmentName,
       pdfAvailable: Boolean(pdfBuffer),
     },
