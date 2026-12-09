@@ -152,6 +152,8 @@ app.post('/api/leads/key-event', (req, res) => {
 
 app.get(['/company-profile.pdf', '/booklet.pdf', '/api/booklet.pdf'], (req, res) => {
   const candidates = [
+    path.join(__dirname, 'public', 'company-profile.pdf'),
+    path.join(__dirname, 'dist', 'company-profile.pdf'),
     path.join(__dirname, 'public', 'booklet.pdf'),
     path.join(__dirname, 'dist', 'booklet.pdf'),
   ];
@@ -550,7 +552,10 @@ function resolvePublicAssetBuffer(relativePath: string): Buffer | null {
 }
 
 function resolveCompanyProfilePdfBuffer(): Buffer | null {
-  return resolvePublicAssetBuffer('booklet.pdf');
+  return (
+    resolvePublicAssetBuffer('company-profile.pdf') ||
+    resolvePublicAssetBuffer('booklet.pdf')
+  );
 }
 
 const PNG_CRC_TABLE = (() => {
@@ -765,45 +770,9 @@ function buildConfirmationEmailTemplate(input: ProposalEmailInput) {
   const safeLeadRef = stripHeaderLineBreaks(input.leadRef || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
   const safeMsg = (input.message || '').trim().slice(0, 1200);
 
-  const zeroPrice = Number(input.zeroVisaPriceAed || 5999);
-  const onePrice = Number(input.oneVisaPriceAed || 10500);
-  const mainlandPrice = Number(input.mainlandPriceAed || 10999);
-
-  const hasQuoteBreakdown = Boolean(
-    input.breakdown && typeof input.breakdown.totalAed === 'number' && input.breakdown.totalAed > 0
-  );
-  const bd = input.breakdown;
-  const totalAed = hasQuoteBreakdown
-    ? Math.round(Number(bd?.totalAed || 0))
-    : Math.round(Number(input.estimatedTotalAed || 0));
-  const totalUsd = hasQuoteBreakdown
-    ? Math.round(Number(bd?.totalUsd || Math.round(totalAed / 3.6725)))
-    : Math.round(totalAed / 3.6725);
-
   const subject = safeLeadRef
-    ? `Your Venture Zone UAE Confirmation & Setup Proposal [Ref: ${safeLeadRef}]`
-    : `Your UAE Business Setup Proposal & Company Profile — ${safeJurisdiction}`;
-
-  const quoteLinesText = hasQuoteBreakdown
-    ? [
-        `Itemized UAE Setup Cost Breakdown (${safeJurisdiction} · ${safeAuthority}):`,
-        `- Trade License / Authority Fee: AED ${Number(bd?.licenseFeeAed || 0).toLocaleString()}`,
-        `- Establishment Card & E-Channel / Service Fee: AED ${Number(bd?.establishmentCardAed || 0).toLocaleString()}`,
-        `- Visa Allocation (${Number(input.visaCount ?? 0)}): AED ${Number(bd?.visaAllocationAed || 0).toLocaleString()}`,
-        `- Medical & Emirates ID Typing: AED ${Number(bd?.emiratesIdMedicalAed || 0).toLocaleString()}`,
-        `- Bank KYC Pre-Vetting & Coordination: ${
-          Number(bd?.bankSupportFeeAed || 0) === 0
-            ? 'Included'
-            : `AED ${Number(bd?.bankSupportFeeAed || 0).toLocaleString()}`
-        }`,
-        `- Total Estimated Setup: AED ${totalAed.toLocaleString()} (Approx. USD $${totalUsd.toLocaleString()})`,
-      ]
-    : [
-        `Transparent UAE Setup Packages (Gov/Authority Fees Separated From Service Fee):`,
-        `- 0-Visa UAE Free Zone License: AED ${zeroPrice.toLocaleString()} (Gov AED ${(zeroPrice - 799).toLocaleString()} + Service AED 799)`,
-        `- 1-Visa Free Zone (All-Inclusive): AED ${onePrice.toLocaleString()} (Gov AED ${(onePrice - 1750).toLocaleString()} + Service AED 1,750)`,
-        `- Dubai Mainland Instant Setup (DET): AED ${mainlandPrice.toLocaleString()} (Gov AED ${(mainlandPrice - 1800).toLocaleString()} + Service AED 1,800)`,
-      ];
+    ? `Your Venture Zone UAE Confirmation & Company Profile [Ref: ${safeLeadRef}]`
+    : `Your Venture Zone UAE Confirmation & Company Profile — ${safeJurisdiction}`;
 
   const text = [
     `Dear ${safeName},`,
@@ -812,15 +781,13 @@ function buildConfirmationEmailTemplate(input: ProposalEmailInput) {
       safeLeadRef ? ` Your reference code is: ${safeLeadRef}.` : ''
     }`,
     ``,
-    ...quoteLinesText,
-    ``,
-    `Your Submitted Details:`,
+    `Submission Summary:`,
     ...(safeLeadRef ? [`- Reference ID: ${safeLeadRef}`] : []),
     `- Full Name: ${safeName}`,
     `- Email: ${safeEmail}`,
     `- WhatsApp: ${safePhone}`,
     `- Jurisdiction: ${safeJurisdiction}`,
-    `- Service / Package: ${safeService}`,
+    `- Package / Service: ${safeService}`,
     ...(safeActivity ? [`- Business Activity: ${safeActivity}`] : []),
     ...(safeMsg ? [`- Notes: ${safeMsg}`] : []),
     ``,
@@ -830,86 +797,13 @@ function buildConfirmationEmailTemplate(input: ProposalEmailInput) {
     `3. Emirates ID & Corporate Bank Onboarding: Receive KYC pre-vetting support for Wio Business, Mashreq NeoBiz, and RAKBANK.`,
     ``,
     `Track your live application status anytime at: https://venturezoneuae.com/#tracker`,
-    `Attached to this email is our Company Profile & Process Booklet (venturezoneuae-company-profile.pdf).`,
-    ``,
-    `Note: Corporate banking accounts remain subject to the issuing bank's independent KYC/AML review. Official authority rates remain subject to UAE regulatory updates.`,
+    `Attached to this email is our Company Profile PDF (venturezoneuae-company-profile.pdf).`,
     ``,
     `Warm regards,`,
     `Venture Zone Corporate Advisory Desk`,
     `Email: info@venturezoneuae.com`,
     `Web: https://venturezoneuae.com`,
   ].join('\n');
-
-  const pricingHtmlSection = hasQuoteBreakdown
-    ? `
-      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:22px 0 0;border-collapse:collapse;">
-        <tr>
-          <td style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:#008A72;padding-bottom:8px;">
-            Itemized UAE Setup Cost Breakdown
-          </td>
-        </tr>
-      </table>
-      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:0 0 22px;border:1px solid #E2E8F0;border-radius:12px;overflow:hidden;border-collapse:separate;background:#FFFFFF;">
-        <tr>
-          <td style="padding:12px 16px;border-bottom:1px solid #E2E8F0;font-size:13px;color:#334155;">Trade License / Authority Fee <span style="color:#64748B;font-size:12px;">(${escapeHtml(safeAuthority)})</span></td>
-          <td align="right" style="padding:12px 16px;border-bottom:1px solid #E2E8F0;font-size:13px;font-weight:700;color:#0F172A;white-space:nowrap;">AED ${Number(bd?.licenseFeeAed || 0).toLocaleString()}</td>
-        </tr>
-        <tr style="background:#FAFAFB;">
-          <td style="padding:12px 16px;border-bottom:1px solid #E2E8F0;font-size:13px;color:#334155;">Establishment Card, E-Channel &amp; Service Fee</td>
-          <td align="right" style="padding:12px 16px;border-bottom:1px solid #E2E8F0;font-size:13px;font-weight:700;color:#0F172A;white-space:nowrap;">AED ${Number(bd?.establishmentCardAed || 0).toLocaleString()}</td>
-        </tr>
-        <tr>
-          <td style="padding:12px 16px;border-bottom:1px solid #E2E8F0;font-size:13px;color:#334155;">Visa Allocation (${Number(input.visaCount ?? 0)} Residence Visa)</td>
-          <td align="right" style="padding:12px 16px;border-bottom:1px solid #E2E8F0;font-size:13px;font-weight:700;color:#0F172A;white-space:nowrap;">AED ${Number(bd?.visaAllocationAed || 0).toLocaleString()}</td>
-        </tr>
-        <tr style="background:#FAFAFB;">
-          <td style="padding:12px 16px;border-bottom:1px solid #E2E8F0;font-size:13px;color:#334155;">Medical Fitness &amp; Emirates ID Typing</td>
-          <td align="right" style="padding:12px 16px;border-bottom:1px solid #E2E8F0;font-size:13px;font-weight:700;color:#0F172A;white-space:nowrap;">AED ${Number(bd?.emiratesIdMedicalAed || 0).toLocaleString()}</td>
-        </tr>
-        <tr>
-          <td style="padding:12px 16px;border-bottom:1px solid #E2E8F0;font-size:13px;color:#334155;">Corporate Bank KYC Pre-Vetting</td>
-          <td align="right" style="padding:12px 16px;border-bottom:1px solid #E2E8F0;font-size:13px;font-weight:700;color:#008A72;white-space:nowrap;">${
-            Number(bd?.bankSupportFeeAed || 0) === 0
-              ? 'Included'
-              : `AED ${Number(bd?.bankSupportFeeAed || 0).toLocaleString()}`
-          }</td>
-        </tr>
-        <tr style="background:#0F172A;">
-          <td style="padding:15px 16px;font-size:14px;font-weight:700;color:#FFFFFF;">Total Estimated Setup Investment</td>
-          <td align="right" style="padding:15px 16px;font-size:17px;font-weight:800;color:#FFFFFF;white-space:nowrap;">AED ${totalAed.toLocaleString()} <span style="display:block;font-size:11px;font-weight:600;color:#00b294;">Approx. USD $${totalUsd.toLocaleString()}</span></td>
-        </tr>
-      </table>`
-    : `
-      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:22px 0 0;border-collapse:collapse;">
-        <tr>
-          <td style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:#008A72;padding-bottom:8px;">
-            Transparent UAE Setup Packages (Authority vs. Service Split)
-          </td>
-        </tr>
-      </table>
-      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:0 0 22px;border:1px solid #E2E8F0;border-radius:12px;overflow:hidden;border-collapse:separate;background:#FFFFFF;">
-        <tr>
-          <td style="padding:14px 16px;border-bottom:1px solid #E2E8F0;font-size:13px;">
-            <strong style="color:#0F172A;">0-Visa UAE Free Zone License</strong><br/>
-            <span style="color:#64748B;font-size:12px;">Gov/Authority AED ${Math.max(1000, zeroPrice - 799).toLocaleString()} + Venture Zone Service AED 799</span>
-          </td>
-          <td align="right" style="padding:14px 16px;border-bottom:1px solid #E2E8F0;font-size:15px;font-weight:800;color:#ff0031;white-space:nowrap;">AED ${zeroPrice.toLocaleString()}</td>
-        </tr>
-        <tr style="background:#FAFAFB;">
-          <td style="padding:14px 16px;border-bottom:1px solid #E2E8F0;font-size:13px;">
-            <strong style="color:#0F172A;">1-Visa Free Zone (All-Inclusive)</strong><br/>
-            <span style="color:#64748B;font-size:12px;">Gov/Authority AED ${Math.max(4150, onePrice - 1750).toLocaleString()} + Service AED 1,750 · Visa + EID + Bank KYC</span>
-          </td>
-          <td align="right" style="padding:14px 16px;border-bottom:1px solid #E2E8F0;font-size:15px;font-weight:800;color:#ff0031;white-space:nowrap;">AED ${onePrice.toLocaleString()}</td>
-        </tr>
-        <tr>
-          <td style="padding:14px 16px;font-size:13px;">
-            <strong style="color:#0F172A;">Dubai Mainland Instant Setup (DET)</strong><br/>
-            <span style="color:#64748B;font-size:12px;">Gov/Authority AED ${Math.max(4000, mainlandPrice - 1800).toLocaleString()} + Service AED 1,800 · Full UAE Market + 1 Visa</span>
-          </td>
-          <td align="right" style="padding:14px 16px;font-size:15px;font-weight:800;color:#ff0031;white-space:nowrap;">AED ${mainlandPrice.toLocaleString()}</td>
-        </tr>
-      </table>`;
 
   const siteBaseUrl = (cleanEnvValue(process.env.PUBLIC_SITE_URL) || 'https://venturezoneuae.com').replace(
     /\/+$/,
@@ -932,7 +826,7 @@ function buildConfirmationEmailTemplate(input: ProposalEmailInput) {
 </head>
 <body style="margin:0;padding:0;background-color:#F1F5F9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,Helvetica,sans-serif;color:#1E293B;-webkit-font-smoothing:antialiased;">
   <div style="display:none;max-height:0;overflow:hidden;mso-hide:all;font-size:1px;line-height:1px;color:#F1F5F9;">
-    Your Venture Zone UAE setup confirmation${safeLeadRef ? ` (${escapeHtml(safeLeadRef)})` : ''}, transparent fee breakdown &amp; Company Profile PDF are ready inside.
+    Your Venture Zone UAE setup confirmation${safeLeadRef ? ` (${escapeHtml(safeLeadRef)})` : ''} &amp; Company Profile PDF are ready inside.
   </div>
   <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="padding:28px 12px;background-color:#F1F5F9;">
     <tr>
@@ -976,11 +870,11 @@ function buildConfirmationEmailTemplate(input: ProposalEmailInput) {
                 Dear ${escapeHtml(safeName)},
               </p>
               <p style="margin:0 0 20px;font-size:14px;line-height:1.65;color:#334155;">
-                Thank you for choosing <strong style="color:#0F172A;">Venture Zone UAE</strong>. Your company formation inquiry has been confirmed and assigned to a dedicated senior formation specialist in Dubai. Our official <strong style="color:#0F172A;">Company Profile &amp; Process Booklet PDF</strong> is attached directly to this email.
+                Thank you for choosing <strong style="color:#0F172A;">Venture Zone UAE</strong>. Your company formation inquiry has been confirmed and assigned to a dedicated senior formation specialist in Dubai. Our official <strong style="color:#0F172A;">Company Profile PDF</strong> is attached directly to this email.
               </p>
 
               <!-- Key Summary KPI Strip -->
-              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:0 0 18px;border:1px solid #E2E8F0;border-radius:12px;background:#F8FAFC;overflow:hidden;">
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:0 0 20px;border:1px solid #E2E8F0;border-radius:12px;background:#F8FAFC;overflow:hidden;">
                 <tr>
                   ${
                     safeLeadRef
@@ -995,23 +889,28 @@ function buildConfirmationEmailTemplate(input: ProposalEmailInput) {
                     <div style="margin-top:4px;font-size:13px;font-weight:700;color:#0F172A;">${escapeHtml(safeJurisdiction)}</div>
                   </td>
                   <td style="padding:14px 16px;vertical-align:top;">
-                    <div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:#64748B;">${totalAed > 0 ? 'Estimated Total' : 'Priority Desk'}</div>
-                    <div style="margin-top:4px;font-size:13px;font-weight:800;color:${totalAed > 0 ? '#ff0031' : '#0F172A'};">${totalAed > 0 ? `AED ${totalAed.toLocaleString()}` : '15–30 Min Callback'}</div>
+                    <div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:#64748B;">Priority Desk</div>
+                    <div style="margin-top:4px;font-size:13px;font-weight:800;color:#0F172A;">15–30 Min Callback</div>
                   </td>
                 </tr>
               </table>
 
-              <!-- Pricing / Packages Table -->
-              ${pricingHtmlSection}
-
-              <!-- Confirmed Submission Details -->
+              <!-- Submission Summary -->
               <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:0 0 20px;border:1px solid #E2E8F0;border-left:4px solid #00b294;border-radius:10px;background:#F8FAFC;">
                 <tr>
                   <td style="padding:16px 18px;">
                     <div style="font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:0.06em;color:#0F172A;margin-bottom:10px;">
-                      Your Confirmed Submission Details
+                      Submission Summary
                     </div>
                     <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="font-size:13px;line-height:1.55;">
+                      ${
+                        safeLeadRef
+                          ? `<tr>
+                              <td width="135" style="padding:3px 0;color:#64748B;font-weight:600;vertical-align:top;">Reference ID</td>
+                              <td style="padding:3px 0;color:#008A72;font-weight:700;font-family:monospace;">${escapeHtml(safeLeadRef)}</td>
+                            </tr>`
+                          : ''
+                      }
                       <tr>
                         <td width="135" style="padding:3px 0;color:#64748B;font-weight:600;vertical-align:top;">Full Name</td>
                         <td style="padding:3px 0;color:#0F172A;font-weight:700;">${escapeHtml(safeName)}</td>
@@ -1057,7 +956,7 @@ function buildConfirmationEmailTemplate(input: ProposalEmailInput) {
               <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:0 0 20px;border:1px solid #A7F3D0;border-radius:10px;background:#ECFDF5;">
                 <tr>
                   <td style="padding:12px 16px;font-size:13px;line-height:1.5;color:#065F46;">
-                    <strong>Attached Document:</strong> <code>venturezoneuae-company-profile.pdf</code> — Complete UAE Free Zone &amp; Mainland licensing comparison, timeline, and corporate banking overview.
+                    <strong>Attached Document:</strong> <code>venturezoneuae-company-profile.pdf</code> — Complete Venture Zone UAE Company Profile, Free Zone &amp; Mainland overview, and licensing workflow.
                     <a href="https://venturezoneuae.com/company-profile.pdf" target="_blank" rel="noopener noreferrer" style="color:#008A72;font-weight:700;text-decoration:underline;margin-left:4px;">View Online</a>
                   </td>
                 </tr>
