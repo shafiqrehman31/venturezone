@@ -315,16 +315,60 @@ interface ChatTurn {
   text: string;
 }
 
+function isServerChatbotPriceInquiry(text: string): boolean {
+  const q = text.toLowerCase();
+  const hasPriceWord =
+    /\b(price|prices|pricing|cost|costs|fee|fees|rate|rates|quote|quotes|budget|charge|charges|cheap|cheapest|expensive|affordable|package|packages|aed|usd|5999|10500|10999|how\s+much)\b/i.test(
+      q
+    ) || /\$\s*\d/.test(q);
+  const looksLikeSubmittedContact =
+    /@/.test(q) && /\d{6,}/.test(q.replace(/[\s\-()+]/g, ''));
+  return hasPriceWord && !looksLikeSubmittedContact;
+}
+
+function buildServerAdvisorPriceReply(): string {
+  return [
+    `Our UAE business setup packages are tailored to your business activity, workspace, and visa requirements. Please share the following details:`,
+    [
+      `- Your Name`,
+      `- Email Address`,
+      `- Phone Number`,
+      `- What type of business you have`,
+      `- Need space in Free Zone or Mainland`,
+      `- How many visas required`,
+    ].join('\n'),
+    `You can reply here with these details or tap "Request Advisor Callback" above, and our advisor will contact you shortly.`,
+  ].join('\n\n');
+}
+
+function replyContainsPricing(reply: string): boolean {
+  return /\b(?:AED|USD)\s*[\d,]+|\$\s*[\d,]+|5,999|10,500|10,999|5999|10500|10999/i.test(
+    reply
+  );
+}
+
 function buildServerGoogleBotFallback(
   userQuestion: string,
   opts: {
     brandName: string;
-    zeroPrice: string;
-    onePrice: string;
-    mainlandPrice: string;
   }
 ): string {
   const q = userQuestion.toLowerCase();
+
+  if (
+    isServerChatbotPriceInquiry(q) ||
+    q.includes('renewal') ||
+    q.includes('hidden') ||
+    q.includes('visa') ||
+    q.includes('office') ||
+    q.includes('desk') ||
+    q.includes('workspace') ||
+    q.includes('permit') ||
+    q.includes('almas') ||
+    q.includes('silver')
+  ) {
+    return buildServerAdvisorPriceReply();
+  }
 
   if (
     q.includes('bank') ||
@@ -336,9 +380,9 @@ function buildServerGoogleBotFallback(
   ) {
     return [
       `Corporate Banking with ${opts.brandName}:`,
-      `We coordinate KYC pre-vetting and onboarding with Wio Business (typically 3-5 working days), Mashreq NeoBiz, RAKBANK, and Emirates NBD.`,
+      `We coordinate KYC pre-vetting and onboarding with Wio Business, Mashreq NeoBiz, RAKBANK, and Emirates NBD.`,
       `Final account approval always rests with each bank's independent compliance/KYC team, so we prepare your activity profile, UBO docs, and source-of-funds file before submission.`,
-      `Tap "Request Advisor Callback" above if you'd like an advisor to pre-check your passport & business activity for banking readiness.`,
+      `Tap "Request Advisor Callback" above and an advisor will contact you to pre-check your passport & business activity for banking readiness.`,
     ].join('\n\n');
   }
 
@@ -352,9 +396,9 @@ function buildServerGoogleBotFallback(
   ) {
     return [
       `UAE Jurisdiction Comparison:`,
-      `- UAE Free Zone (AED ${opts.zeroPrice} 0-Visa / AED ${opts.onePrice} 1-Visa): Ideal for remote founders, e-commerce, software, and international consulting with 100% remote setup in 48 hours.`,
-      `- Dubai Mainland DET (AED ${opts.mainlandPrice} with 1 Visa): Best if you want to invoice UAE mainland clients directly, open a Dubai retail/office space, or bid on government contracts.`,
-      `We cover all UAE Free Zone authorities (RAKEZ, SHAMS, Ajman, Meydan, IFZA, DMCC & more) plus DET Mainland. Tap "Request Advisor Callback" for a tailored match.`,
+      `- UAE Free Zone: Ideal for remote founders, e-commerce, software, and international consulting with 100% foreign ownership and remote setup in 48 hours.`,
+      `- Dubai Mainland (DET): Best if you want to invoice UAE mainland clients directly, open a Dubai retail/office space, or bid on government contracts.`,
+      `We cover all UAE Free Zone authorities (RAKEZ, SHAMS, Ajman, Meydan, IFZA, DMCC & more) plus DET Mainland. Tap "Request Advisor Callback" and an advisor will contact you with a tailored match.`,
     ].join('\n\n');
   }
 
@@ -369,52 +413,14 @@ function buildServerGoogleBotFallback(
   ) {
     return [
       `Your UAE Free Zone e-license can be issued 100% remotely within 48 hours after passport verification and name approval.`,
-      `If you choose a 1-Visa package (AED ${opts.onePrice}), you only need to visit Dubai once for a 3-day biometrics and VIP medical appointment for your Emirates ID.`,
-      `Download our step-by-step guide at /company-profile.pdf or tap "Request Advisor Callback" above to lock your quote.`,
-    ].join('\n\n');
-  }
-
-  if (
-    q.includes('office') ||
-    q.includes('desk') ||
-    q.includes('workspace') ||
-    q.includes('permit') ||
-    q.includes('almas') ||
-    q.includes('silver')
-  ) {
-    return [
-      `Workspace, Office & Permit Lowest Rates:`,
-      `- Flexi Desks AED 5,000/yr | Co-Working AED 8,500/yr | Serviced Desks AED 12,000/yr | Serviced Offices AED 18,000/yr.`,
-      `- Premium Towers: J&G Fitted AED 19,000/yr | Silver Tower AED 28,000/yr | Detached AED 28,000/yr | Almas Tower AED 45,000/yr.`,
-      `- Permits & Visas: Office Sharing AED 950 | Dual Licence AED 2,500 | 1-Yr Visa AED 950 | 2-Yr Standard Visa AED 1,450.`,
-    ].join('\n\n');
-  }
-
-  if (
-    q.includes('price') ||
-    q.includes('cost') ||
-    q.includes('aed') ||
-    q.includes('visa') ||
-    q.includes('package') ||
-    q.includes('5999') ||
-    q.includes('10500') ||
-    q.includes('10999')
-  ) {
-    return [
-      `Transparent ${opts.brandName} packages (Authority/Gov fees separated from Service fees):`,
-      `- 0-Visa Free Zone License: AED ${opts.zeroPrice} (Gov AED 5,200 + Service AED 799)`,
-      `- 1-Visa Free Zone All-Inclusive: AED ${opts.onePrice} (Gov AED 8,750 + Service AED 1,750 — includes Visa, EID, Medical & Bank KYC prep)`,
-      `- Dubai Mainland DET Setup: AED ${opts.mainlandPrice} (Gov AED 9,199 + Service AED 1,800 — includes 1 Visa & full UAE market access)`,
-      `Tap "Request Advisor Callback" above to lock your custom quote in 15 seconds.`,
+      `If your setup includes a residence visa, you only need to visit Dubai once for a 3-day biometrics and medical appointment for your Emirates ID.`,
+      `Tap "Request Advisor Callback" above and our advisor will contact you with the exact steps for your business.`,
     ].join('\n\n');
   }
 
   return [
-    `Hi! I'm Zoya, your ${opts.brandName} UAE Business Setup Specialist. Here are our transparent starting packages across all UAE Free Zones & Dubai Mainland:`,
-    `- 0-Visa Free Zone License: AED ${opts.zeroPrice} (48h remote setup)`,
-    `- 1-Visa Free Zone Package: AED ${opts.onePrice} (includes 2-year Investor Visa & Emirates ID)`,
-    `- Dubai Mainland DET Package: AED ${opts.mainlandPrice} (full UAE market access + 1 Visa)`,
-    `Ask me about Free Zone vs. Mainland, corporate banking, documents, or tap "Request Advisor Callback" above for a custom advisor quote.`,
+    `Hi! I'm Zoya, your ${opts.brandName} UAE Business Setup Specialist. I can help you compare UAE Free Zone vs. Dubai Mainland, required documents, 48-hour setup timelines, and corporate banking.`,
+    `If you'd like tailored options, share your name, email, phone, business type, whether you need space in Free Zone or Mainland, and how many visas are required—or tap "Request Advisor Callback" above and an advisor will contact you.`,
   ].join('\n\n');
 }
 
@@ -423,9 +429,6 @@ app.post(['/api/google-bot', '/api/whatsapp-bot'], async (req, res) => {
     messages?: ChatTurn[];
     context?: {
       siteName?: string;
-      zeroVisaPriceAed?: number;
-      oneVisaPriceAed?: number;
-      mainlandPriceAed?: number;
       phoneDisplay?: string;
     };
   };
@@ -438,19 +441,20 @@ app.post(['/api/google-bot', '/api/whatsapp-bot'], async (req, res) => {
 
   const rawSite = body.context?.siteName?.trim();
   const brandName = !rawSite || rawSite === 'Meridian Setup' ? 'venturezoneuae.com' : rawSite;
-  const zeroPrice = Number(body.context?.zeroVisaPriceAed || 5999).toLocaleString();
-  const onePrice = Number(body.context?.oneVisaPriceAed || 10500).toLocaleString();
-  const mainlandPrice = Number(body.context?.mainlandPriceAed || 10999).toLocaleString();
   const lastUserQuestion =
     [...messages].reverse().find((m) => m.role === 'user')?.text || '';
+
+  if (isServerChatbotPriceInquiry(lastUserQuestion)) {
+    res.json({
+      reply: buildServerAdvisorPriceReply(),
+    });
+    return;
+  }
 
   if (!process.env.GEMINI_API_KEY) {
     res.json({
       reply: buildServerGoogleBotFallback(lastUserQuestion, {
         brandName,
-        zeroPrice,
-        onePrice,
-        mainlandPrice,
       }),
       fallback: true,
     });
@@ -463,20 +467,20 @@ app.post(['/api/google-bot', '/api/whatsapp-bot'], async (req, res) => {
     `Formatting: Write plain text only. Do NOT use markdown asterisks (**), hashtags (#), or code blocks.`,
     `Never mention a physical street address or landline phone number—support is online, callback request & email (info@venturezoneuae.com) only.`,
     `Never promise or guarantee UAE corporate bank account approval—clarify that final approval rests with each bank's compliance/KYC team, while Venture Zone provides document pre-vetting and onboarding coordination.`,
-    `We cover ALL UAE Free Zone authorities (RAKEZ, SHAMS, Ajman, Meydan, IFZA, DMCC & more) plus Dubai Mainland (DET) with transparent Authority/Gov Fees separated from Venture Zone Service Fees:`,
-    `- 0-Visa Free Zone License: AED ${zeroPrice} (Authority/Gov ~AED 5,200 + Venture Zone Service AED 799; Year 2 renewal ~AED 5,200-6,200).`,
-    `- 1-Visa All-Inclusive Free Zone Package: AED ${onePrice} (Authority/Gov ~AED 8,750 + Service AED 1,750; includes 2-year UAE investor visa, Emirates ID, VIP medical, Establishment Card, and Wio/Mashreq bank KYC pre-vetting).`,
-    `- Dubai Mainland Instant Setup (DET): AED ${mainlandPrice} (Authority/Gov ~AED 9,199 + Service AED 1,800; trade anywhere across UAE local market & government tenders, 100% ownership, 1 investor visa included).`,
-    `Workspace, Office, Permit & Visa lowest rates:`,
-    `- Workspaces: Flexi Desks AED 5,000/yr, Co-Working Desks AED 8,500/yr, Serviced Desks AED 12,000/yr, Serviced Offices AED 18,000/yr.`,
-    `- Premium Offices: Almas Tower AED 45,000/yr, Silver Tower AED 28,000/yr, Detached AED 28,000/yr, J&G Premium/Fitted AED 19,000/yr.`,
-    `- Permits & Visas: Office Sharing Permit AED 950, Dual Licence Permit AED 2,500, 1-Yr Visa AED 950, 2-Yr Standard Visa AED 1,450 (bulk tiers AED 650 - AED 990).`,
-    `Key Facts:`,
+    `STRICT PRICING RULE: NEVER mention, quote, or estimate ANY pricing, package costs, authority/service fees, office rates, visa costs, or AED/USD currency figures in chat. Never direct users to check prices on a calculator.`,
+    `Whenever a user asks about price, cost, packages, fees, rates, quotes, visas pricing, or office/workspace pricing, politely ask them to share all 6 details below and clearly state that an advisor will contact them shortly:`,
+    `- Your Name`,
+    `- Email Address`,
+    `- Phone Number`,
+    `- What type of business you have`,
+    `- Whether you need space in Free Zone or Mainland`,
+    `- How many visas are required`,
+    `If a user shares their contact details (name, email, phone, business type, Free Zone or Mainland, visas) directly in chat, thank them warmly and confirm that a Venture Zone advisor will contact them shortly.`,
+    `Key Non-Pricing Facts:`,
+    `- We cover ALL UAE Free Zone authorities (RAKEZ, SHAMS, Ajman, Meydan, IFZA, DMCC & more) plus Dubai Mainland (DET) with 100% foreign ownership.`,
     `- Incorporation is 100% remote in 48 hours for E-License; visa holders only visit Dubai once for a 3-day biometrics & medical trip.`,
-    `- 0% personal income tax; 0% corporate tax on qualifying Free Zone income or Mainland profits under AED 375,000.`,
-    `- Corporate banking support (Wio Business 3-5 days, Mashreq NeoBiz, RAKBANK) for global founders including Pakistan, India, UK, GCC, US, Europe.`,
-    `- Founders can download our Company Profile at /company-profile.pdf or submit the Contact Us page to receive a tailored proposal by email.`,
-    `When a founder asks for pricing or next steps, summarize clearly in AED and encourage them to tap "Request Advisor Callback" inside the chat or use the Cost Calculator on the page.`,
+    `- 0% personal income tax; corporate tax and VAT follow UAE Federal Tax Authority regulations.`,
+    `- Corporate banking support (Wio Business, Mashreq NeoBiz, RAKBANK, Emirates NBD) for global founders.`,
   ].join('\n');
 
   const trimmedHistory = messages.slice(-12);
@@ -506,6 +510,10 @@ app.post(['/api/google-bot', '/api/whatsapp-bot'], async (req, res) => {
 
       const reply = response.text?.trim();
       if (reply) {
+        if (replyContainsPricing(reply)) {
+          res.json({ reply: buildServerAdvisorPriceReply() });
+          return;
+        }
         res.json({ reply });
         return;
       }
@@ -520,9 +528,6 @@ app.post(['/api/google-bot', '/api/whatsapp-bot'], async (req, res) => {
   res.json({
     reply: buildServerGoogleBotFallback(lastUserQuestion, {
       brandName,
-      zeroPrice,
-      onePrice,
-      mainlandPrice,
     }),
     fallback: true,
   });

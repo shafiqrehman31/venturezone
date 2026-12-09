@@ -74,7 +74,7 @@ function GoogleSparkleMark({ className = 'h-5 w-5' }: { className?: string }) {
 
 const QUICK_PROMPTS = [
   'Free Zone vs Mainland?',
-  '1-Visa Package Cost',
+  'Request Custom Quote',
   'UAE Bank Account for Founders',
   'Documents & 48h Timeline',
 ];
@@ -94,7 +94,7 @@ export function GoogleChatbot({
   const [sending, setSending] = useState(false);
 
   const WELCOME_TEXT =
-    "Hi there! 👋 I'm Zoya, your Venture Zone UAE Business Setup Specialist. Whether you're comparing Dubai Mainland vs. Free Zone, checking AED package pricing, or asking about visas and corporate banking—how can I help you today?";
+    "Hi there! 👋 I'm Zoya, your Venture Zone UAE Business Setup Specialist. Whether you're comparing Dubai Mainland vs. Free Zone, exploring workspace and visa options, or asking about corporate banking—how can I help you today?";
 
   const [messages, setMessages] = useState<ChatMessage[]>(() => [
     {
@@ -105,13 +105,15 @@ export function GoogleChatbot({
     },
   ]);
 
-  // Quick in-chat Callback / Quote Drawer
+  // Quick in-chat Advisor Consultation Drawer
   const [showLeadCard, setShowLeadCard] = useState(false);
   const [leadName, setLeadName] = useState('');
   const [leadCountryCode, setLeadCountryCode] = useState(() => detectDefaultCountryCode());
   const [leadPhone, setLeadPhone] = useState('');
   const [leadEmail, setLeadEmail] = useState('');
+  const [leadBusinessType, setLeadBusinessType] = useState('');
   const [leadJurisdiction, setLeadJurisdiction] = useState<JurisdictionType>('Free Zone');
+  const [leadVisaCount, setLeadVisaCount] = useState<number>(1);
   const [savingLead, setSavingLead] = useState(false);
   const [leadError, setLeadError] = useState('');
 
@@ -167,9 +169,6 @@ export function GoogleChatbot({
             .map((m) => ({ role: m.role, text: m.text })),
           context: {
             siteName: brandName,
-            zeroVisaPriceAed: cms.zeroVisaPriceAed,
-            oneVisaPriceAed: cms.oneVisaPriceAed,
-            mainlandPriceAed: cms.mainlandPriceAed,
           },
         }),
       });
@@ -191,9 +190,6 @@ export function GoogleChatbot({
       // Built-in knowledge engine guarantees instant answers even on static hosts
       const fallbackReply = buildGoogleBotFallbackReply(trimmed, {
         brandName,
-        zeroVisaPriceAed: cms.zeroVisaPriceAed,
-        oneVisaPriceAed: cms.oneVisaPriceAed,
-        mainlandPriceAed: cms.mainlandPriceAed,
       });
       setMessages((prev) => [
         ...prev,
@@ -207,9 +203,6 @@ export function GoogleChatbot({
     } catch {
       const fallbackReply = buildGoogleBotFallbackReply(trimmed, {
         brandName,
-        zeroVisaPriceAed: cms.zeroVisaPriceAed,
-        oneVisaPriceAed: cms.oneVisaPriceAed,
-        mainlandPriceAed: cms.mainlandPriceAed,
       });
       setMessages((prev) => [
         ...prev,
@@ -230,13 +223,19 @@ export function GoogleChatbot({
     setLeadError('');
     const trimmedName = leadName.trim();
     const trimmedEmail = leadEmail.trim();
+    const trimmedBusinessType = leadBusinessType.trim();
     const cleanPhone = leadPhone.replace(/[^\d]/g, '');
+    const safeVisaCount = Math.max(0, Math.min(50, Number(leadVisaCount) || 0));
     if (trimmedName.length < 2 || cleanPhone.length < 6 || cleanPhone.length > 15) {
       setLeadError('Enter your full name and a valid phone number (6-15 digits).');
       return;
     }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
-      setLeadError('Enter a valid email address so we can send your quote & PDF.');
+      setLeadError('Enter a valid email address so our advisor can contact you.');
+      return;
+    }
+    if (trimmedBusinessType.length < 2) {
+      setLeadError('Please enter what type of business you have.');
       return;
     }
 
@@ -246,14 +245,15 @@ export function GoogleChatbot({
       .substring(2, 6)
       .toUpperCase()}`;
     const orderId = `ord_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
-    const estimatedTotalAed =
-      leadJurisdiction === 'Mainland' ? cms.mainlandPriceAed : cms.oneVisaPriceAed;
+    const estimatedTotalAed = 0;
     const authority =
       leadJurisdiction === 'Mainland'
         ? 'Dubai Economy & Tourism (DET)'
         : 'All UAE Free Zone Authorities';
     const packageName =
-      leadJurisdiction === 'Mainland' ? 'Mainland LLC' : '1-Visa All-Inclusive';
+      leadJurisdiction === 'Mainland'
+        ? `Mainland Setup (${safeVisaCount} Visa${safeVisaCount === 1 ? '' : 's'})`
+        : `Free Zone Setup (${safeVisaCount} Visa${safeVisaCount === 1 ? '' : 's'})`;
     const attribution = getLeadAttribution();
     const sourceLabel = buildOrderSourceLabel('Zoya AI Chatbot', attribution);
     const attributionFields = buildFirestoreAttributionFields(attribution);
@@ -274,8 +274,8 @@ export function GoogleChatbot({
           email: trimmedEmail,
           jurisdiction: leadJurisdiction,
           authority,
-          businessActivity: 'Google AI Chatbot Inquiry',
-          visaCount: 1,
+          businessActivity: trimmedBusinessType.slice(0, 120),
+          visaCount: safeVisaCount,
           packageName,
           estimatedTotalAed,
           source: sourceLabel,
@@ -306,9 +306,9 @@ export function GoogleChatbot({
       email: trimmedEmail.slice(0, 200),
       jurisdiction: leadJurisdiction,
       authority,
-      businessActivity: 'Google AI Chatbot Inquiry',
-      visaCount: 1,
-      packageId: leadJurisdiction === 'Mainland' ? 'mainland-llc' : 'one-visa',
+      businessActivity: trimmedBusinessType.slice(0, 120),
+      visaCount: safeVisaCount,
+      packageId: leadJurisdiction === 'Mainland' ? 'mainland-llc' : 'free-zone-custom',
       packageName,
       estimatedTotalAed,
       status: 'New Lead',
@@ -326,7 +326,7 @@ export function GoogleChatbot({
       jurisdiction: leadJurisdiction,
       authority,
       packageName,
-      visaCount: 1,
+      visaCount: safeVisaCount,
       estimatedTotalAed,
       status: 'New Lead',
       currentStep: 1,
@@ -364,13 +364,10 @@ export function GoogleChatbot({
             whatsappNumber: cleanPhone,
             jurisdiction: leadJurisdiction,
             authority,
-            businessActivity: 'Zoya AI Advisor Callback',
-            visaCount: 1,
+            businessActivity: trimmedBusinessType.slice(0, 120),
+            visaCount: safeVisaCount,
             packageName,
             estimatedTotalAed,
-            zeroVisaPriceAed: cms.zeroVisaPriceAed,
-            oneVisaPriceAed: cms.oneVisaPriceAed,
-            mainlandPriceAed: cms.mainlandPriceAed,
             ...attributionFields,
           }),
         });
@@ -430,13 +427,15 @@ export function GoogleChatbot({
       setLeadName('');
       setLeadPhone('');
       setLeadEmail('');
+      setLeadBusinessType('');
+      setLeadVisaCount(1);
       onQuoteCreated?.(trackingCode);
       setMessages((prev) => [
         ...prev,
         {
           id: `lead_ok_${Date.now()}`,
           role: 'model',
-          text: `Quote locked! Reference: ${trackingCode} (${packageName} · AED ${estimatedTotalAed.toLocaleString()}). Confirmation emailed to ${trimmedEmail}.`,
+          text: `Thank you! Your request has been received (Reference: ${trackingCode}). Our UAE advisor will contact you shortly, and a confirmation email has been sent to ${trimmedEmail}.`,
           time: nowTimeLabel(),
         },
       ]);
@@ -451,8 +450,8 @@ export function GoogleChatbot({
         whatsappNumber: cleanPhone,
         jurisdiction: leadJurisdiction,
         authority,
-        businessActivity: 'Zoya AI Advisor Callback',
-        visaCount: 1,
+        businessActivity: trimmedBusinessType.slice(0, 120),
+        visaCount: safeVisaCount,
         packageName,
         estimatedTotalAed,
         emailStatus,
@@ -465,7 +464,7 @@ export function GoogleChatbot({
       try {
         handleFirestoreError(err, OperationType.WRITE, `orders/${orderId}`);
       } catch {
-        setLeadError('Unable to save quote right now. Please try the Contact Us page.');
+        setLeadError('Unable to save your request right now. Please try the Contact Us page.');
       }
     } finally {
       setSavingLead(false);
@@ -564,7 +563,7 @@ export function GoogleChatbot({
               className="inline-flex items-center gap-1.5 font-bold text-[#111827] hover:text-[#4285F4]"
             >
               <CheckCircle2 className="h-3.5 w-3.5 text-[#34A853]" />
-              <span>{showLeadCard ? 'Hide Quote Form' : 'Request Advisor Callback'}</span>
+              <span>{showLeadCard ? 'Hide Request Form' : 'Request Advisor Callback'}</span>
             </button>
 
             {onOpenContact ? (
@@ -577,11 +576,11 @@ export function GoogleChatbot({
                 className="inline-flex items-center gap-1 font-bold text-[#1D4ED8] hover:underline"
               >
                 <Mail className="h-3.5 w-3.5" />
-                <span>Email Proposal</span>
+                <span>Contact Advisor</span>
               </button>
             ) : (
               <a
-                href={`mailto:info@venturezoneuae.com?subject=${encodeURIComponent('UAE Company Setup Proposal Request')}`}
+                href={`mailto:info@venturezoneuae.com?subject=${encodeURIComponent('UAE Company Setup Consultation Request')}`}
                 className="inline-flex items-center gap-1 font-bold text-[#1D4ED8] hover:underline"
               >
                 <Mail className="h-3.5 w-3.5" />
@@ -642,33 +641,38 @@ export function GoogleChatbot({
               >
                 <div className="flex items-center justify-between">
                   <span className="font-display text-xs font-bold text-[#111827]">
-                    Lock Instant Quote &amp; Callback
+                    Request Advisor Consultation
                   </span>
                   <button
                     type="button"
                     onClick={() => setShowLeadCard(false)}
                     className="text-slate-400 hover:text-slate-600"
-                    aria-label="Close quote form"
+                    aria-label="Close request form"
                   >
                     <X className="h-4 w-4" />
                   </button>
                 </div>
 
-                <div className="grid grid-cols-2 gap-1.5">
-                  {(['Free Zone', 'Mainland'] as JurisdictionType[]).map((j) => (
-                    <button
-                      key={j}
-                      type="button"
-                      onClick={() => setLeadJurisdiction(j)}
-                      className={`min-h-[36px] rounded-lg border text-[11px] font-semibold ${
-                        leadJurisdiction === j
-                          ? 'border-[#111827] bg-[#111827] text-white'
-                          : 'border-slate-200 bg-slate-50 text-slate-700'
-                      }`}
-                    >
-                      {j}
-                    </button>
-                  ))}
+                <div>
+                  <span className="mb-1 block text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+                    Space needed in
+                  </span>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {(['Free Zone', 'Mainland'] as JurisdictionType[]).map((j) => (
+                      <button
+                        key={j}
+                        type="button"
+                        onClick={() => setLeadJurisdiction(j)}
+                        className={`min-h-[36px] rounded-lg border text-[11px] font-semibold ${
+                          leadJurisdiction === j
+                            ? 'border-[#111827] bg-[#111827] text-white'
+                            : 'border-slate-200 bg-slate-50 text-slate-700'
+                        }`}
+                      >
+                        {j}
+                      </button>
+                    ))}
+                  </div>
                 </div>
 
                 <input
@@ -685,7 +689,7 @@ export function GoogleChatbot({
                   required
                   value={leadEmail}
                   onChange={(e) => setLeadEmail(e.target.value)}
-                  placeholder="Email for instant confirmation & PDF"
+                  placeholder="Your email address"
                   className="min-h-[40px] w-full rounded-lg border border-slate-300 px-3 text-xs focus:border-[#4285F4] focus:outline-none"
                 />
 
@@ -707,9 +711,41 @@ export function GoogleChatbot({
                     required
                     value={leadPhone}
                     onChange={(e) => setLeadPhone(e.target.value)}
-                    placeholder="50 482 9100"
+                    placeholder="Phone / WhatsApp number"
                     className="min-h-[40px] w-full rounded-lg border border-slate-300 px-2.5 font-mono text-xs focus:border-[#4285F4] focus:outline-none"
                   />
+                </div>
+
+                <input
+                  type="text"
+                  required
+                  value={leadBusinessType}
+                  onChange={(e) => setLeadBusinessType(e.target.value)}
+                  placeholder="What type of business you have (e.g., E-commerce, Consulting)"
+                  className="min-h-[40px] w-full rounded-lg border border-slate-300 px-3 text-xs focus:border-[#4285F4] focus:outline-none"
+                />
+
+                <div>
+                  <label
+                    htmlFor="chatbot-visa-count"
+                    className="mb-1 block text-[10px] font-semibold uppercase tracking-wide text-slate-500"
+                  >
+                    Visas required
+                  </label>
+                  <select
+                    id="chatbot-visa-count"
+                    value={leadVisaCount}
+                    onChange={(e) => setLeadVisaCount(Number(e.target.value))}
+                    className="min-h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 text-xs focus:border-[#4285F4] focus:outline-none"
+                  >
+                    <option value={0}>0 Visas (License Only)</option>
+                    <option value={1}>1 Visa</option>
+                    <option value={2}>2 Visas</option>
+                    <option value={3}>3 Visas</option>
+                    <option value={4}>4 Visas</option>
+                    <option value={5}>5 Visas</option>
+                    <option value={6}>6+ Visas</option>
+                  </select>
                 </div>
 
                 {leadError && <p className="text-[11px] text-red-600">{leadError}</p>}
@@ -724,7 +760,7 @@ export function GoogleChatbot({
                   ) : (
                     <Check className="h-4 w-4" />
                   )}
-                  <span>{savingLead ? 'Saving Quote...' : 'Lock Quote & Request Callback'}</span>
+                  <span>{savingLead ? 'Submitting...' : 'Submit & Request Advisor'}</span>
                 </button>
               </form>
             )}
