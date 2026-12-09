@@ -206,7 +206,7 @@ export function ThankYouPage({
             </h1>
             <p className="mt-2.5 text-sm leading-relaxed text-slate-600 sm:text-base">
               Your UAE company formation submission is confirmed. A confirmation email with our{' '}
-              <strong>Company Profile &amp; Fee Breakdown PDF</strong> has been dispatched to{' '}
+              <strong>Company Profile &amp; Fee Breakdown PDF</strong> has been Send to{' '}
               <span className="font-mono font-semibold text-[#111827]">{data.email}</span>.
             </p>
           </div>
