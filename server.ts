@@ -1041,7 +1041,6 @@ function buildConfirmationEmailTemplate(input: ProposalEmailInput) {
                   </td>
                   <td valign="top" style="font-size:12px;line-height:1.55;color:#475569;">
                     <strong style="color:#0F172A;font-size:13px;">Venture Zone Corporate Advisory Desk</strong><br/>
-                    Boulevard Plaza Tower 1, Level 14, Downtown Dubai, UAE<br/>
                     WhatsApp / Tel: <a href="tel:+971504829100" style="color:#0F172A;text-decoration:none;font-weight:600;">+971 50 482 9100</a> &nbsp;&middot;&nbsp;
                     Email: <a href="mailto:info@venturezoneuae.com" style="color:#008A72;text-decoration:none;font-weight:600;">info@venturezoneuae.com</a> &nbsp;&middot;&nbsp;
                     <a href="https://venturezoneuae.com" style="color:#0F172A;text-decoration:none;font-weight:600;">venturezoneuae.com</a>
