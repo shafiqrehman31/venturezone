@@ -179,12 +179,14 @@ app.post('/api/leads/key-event', (req, res) => {
 
 app.get(['/company-profile.pdf', '/booklet.pdf', '/api/booklet.pdf'], (req, res) => {
   const candidates = [
+    path.join(__dirname, 'public', 'assets', 'aistudio', 'Siimply_Biz_Company_Profile__1__5083de67.pdf'),
+    path.join(__dirname, 'dist', 'assets', 'aistudio', 'Siimply_Biz_Company_Profile__1__5083de67.pdf'),
     path.join(__dirname, 'public', 'assets', 'aistudio', 'Simply-Biz_Company_Profile_5083de67.pdf'),
     path.join(__dirname, 'dist', 'assets', 'aistudio', 'Simply-Biz_Company_Profile_5083de67.pdf'),
+    path.join(__dirname, 'public', 'Simply-Biz-Company-Profile.pdf'),
+    path.join(__dirname, 'dist', 'Simply-Biz-Company-Profile.pdf'),
     path.join(__dirname, 'public', 'company-profile.pdf'),
     path.join(__dirname, 'dist', 'company-profile.pdf'),
-    path.join(__dirname, 'public', 'booklet.pdf'),
-    path.join(__dirname, 'dist', 'booklet.pdf'),
   ];
   const filePath = candidates.find((p) => fs.existsSync(p));
   if (!filePath) {
@@ -588,9 +590,10 @@ function resolvePublicAssetBuffer(relativePath: string): Buffer | null {
 
 function resolveCompanyProfilePdfBuffer(): Buffer | null {
   return (
+    resolvePublicAssetBuffer('assets/aistudio/Siimply_Biz_Company_Profile__1__5083de67.pdf') ||
     resolvePublicAssetBuffer('assets/aistudio/Simply-Biz_Company_Profile_5083de67.pdf') ||
-    resolvePublicAssetBuffer('company-profile.pdf') ||
-    resolvePublicAssetBuffer('booklet.pdf')
+    resolvePublicAssetBuffer('Simply-Biz-Company-Profile.pdf') ||
+    resolvePublicAssetBuffer('company-profile.pdf')
   );
 }
 
