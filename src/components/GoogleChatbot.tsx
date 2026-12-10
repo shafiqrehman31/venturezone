@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import { COUNTRY_CODES, detectDefaultCountryCode } from '../data/defaults';
 import { OperationType, db, handleFirestoreError } from '../lib/firebase';
-import { buildGoogleBotFallbackReply } from '../lib/googleChatFallback';
+import { buildGoogleBotFallbackReply, isChatbotPriceInquiry } from '../lib/googleChatFallback';
 import { safeReadJson } from '../lib/safeJson';
 import {
   appendLeadKeyEventToBatch,
@@ -173,7 +173,12 @@ export function GoogleChatbot({
         }),
       });
 
-      const parsed = await safeReadJson<{ reply?: string; error?: string }>(res);
+      const shouldShowForm = isChatbotPriceInquiry(trimmed);
+      const parsed = await safeReadJson<{
+        reply?: string;
+        showForm?: boolean;
+        error?: string;
+      }>(res);
       if (parsed.ok && parsed.data?.reply) {
         setMessages((prev) => [
           ...prev,
@@ -184,6 +189,9 @@ export function GoogleChatbot({
             time: nowTimeLabel(),
           },
         ]);
+        if (parsed.data.showForm || shouldShowForm) {
+          setShowLeadCard(true);
+        }
         return;
       }
 
@@ -200,7 +208,11 @@ export function GoogleChatbot({
           time: nowTimeLabel(),
         },
       ]);
+      if (shouldShowForm) {
+        setShowLeadCard(true);
+      }
     } catch {
+      const shouldShowForm = isChatbotPriceInquiry(trimmed);
       const fallbackReply = buildGoogleBotFallbackReply(trimmed, {
         brandName,
       });
@@ -213,6 +225,9 @@ export function GoogleChatbot({
           time: nowTimeLabel(),
         },
       ]);
+      if (shouldShowForm) {
+        setShowLeadCard(true);
+      }
     } finally {
       setSending(false);
     }
@@ -346,7 +361,7 @@ export function GoogleChatbot({
       await batch.commit();
 
       let emailStatus: ContactEmailStatus = 'template_ready';
-      let emailNote = 'Your confirmation email & Company Profile PDF are ready.';
+      let emailNote = 'Your request has been logged with our advisory desk (info@simply-biz.com).';
       let emailProvider: string | undefined;
       let emailTemplate: LeadEmailTemplateSummary | undefined;
 
@@ -435,7 +450,7 @@ export function GoogleChatbot({
         {
           id: `lead_ok_${Date.now()}`,
           role: 'model',
-          text: `Thank you! Your request has been received (Reference: ${trackingCode}). Our UAE advisor will contact you shortly, and a confirmation email has been sent to ${trimmedEmail}.`,
+          text: `Thank you! Your request has been received (Reference: ${trackingCode}). One of our senior UAE advisors will contact you shortly via WhatsApp or email from info@simply-biz.com.`,
           time: nowTimeLabel(),
         },
       ]);
@@ -580,7 +595,7 @@ export function GoogleChatbot({
               </button>
             ) : (
               <a
-                href={`mailto:info@venturezoneuae.com?subject=${encodeURIComponent('UAE Company Setup Consultation Request')}`}
+                href={`mailto:info@simply-biz.com?subject=${encodeURIComponent('UAE Company Setup Consultation Request')}`}
                 className="inline-flex items-center gap-1 font-bold text-[#1D4ED8] hover:underline"
               >
                 <Mail className="h-3.5 w-3.5" />
@@ -655,7 +670,7 @@ export function GoogleChatbot({
 
                 <div>
                   <span className="mb-1 block text-[10px] font-semibold uppercase tracking-wide text-slate-500">
-                    Space needed in
+                    Interested in Free Zone or Mainland
                   </span>
                   <div className="grid grid-cols-2 gap-1.5">
                     {(['Free Zone', 'Mainland'] as JurisdictionType[]).map((j) => (

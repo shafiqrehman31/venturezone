@@ -328,16 +328,16 @@ function isServerChatbotPriceInquiry(text: string): boolean {
 
 function buildServerAdvisorPriceReply(): string {
   return [
-    `Our UAE business setup packages are tailored to your business activity, workspace, and visa requirements. Please share the following details:`,
+    `We'd be delighted to prepare a tailored UAE business setup plan for you! Since options depend on your business activity, jurisdiction, and visa needs, please share a few quick details in the form below (or right here in chat):`,
     [
-      `- Your Name`,
+      `- Full Name`,
       `- Email Address`,
-      `- Phone Number`,
+      `- Phone / WhatsApp Number`,
       `- What type of business you have`,
-      `- Need space in Free Zone or Mainland`,
+      `- Interested in Free Zone or Mainland`,
       `- How many visas required`,
     ].join('\n'),
-    `You can reply here with these details or tap "Request Advisor Callback" above, and our advisor will contact you shortly.`,
+    `Once submitted, one of our senior UAE advisors will contact you shortly with the best options for your business.`,
   ].join('\n\n');
 }
 
@@ -420,7 +420,7 @@ function buildServerGoogleBotFallback(
 
   return [
     `Hi! I'm Zoya, your ${opts.brandName} UAE Business Setup Specialist. I can help you compare UAE Free Zone vs. Dubai Mainland, required documents, 48-hour setup timelines, and corporate banking.`,
-    `If you'd like tailored options, share your name, email, phone, business type, whether you need space in Free Zone or Mainland, and how many visas are required—or tap "Request Advisor Callback" above and an advisor will contact you.`,
+    `If you'd like tailored options, share your name, email, phone, business type, whether you're interested in Free Zone or Mainland, and how many visas are required—or tap "Request Advisor Callback" above and an advisor will contact you.`,
   ].join('\n\n');
 }
 
@@ -447,15 +447,16 @@ app.post(['/api/google-bot', '/api/whatsapp-bot'], async (req, res) => {
   if (isServerChatbotPriceInquiry(lastUserQuestion)) {
     res.json({
       reply: buildServerAdvisorPriceReply(),
+      showForm: true,
     });
     return;
   }
 
   if (!process.env.GEMINI_API_KEY) {
+    const reply = buildServerGoogleBotFallback(lastUserQuestion, { brandName });
     res.json({
-      reply: buildServerGoogleBotFallback(lastUserQuestion, {
-        brandName,
-      }),
+      reply,
+      showForm: reply === buildServerAdvisorPriceReply(),
       fallback: true,
     });
     return;
@@ -465,16 +466,16 @@ app.post(['/api/google-bot', '/api/whatsapp-bot'], async (req, res) => {
     `You are Zoya, the official Venture Zone UAE Business Setup Specialist & AI Advisor for ${brandName}, a UAE Free Zone & Dubai Mainland company formation consultancy.`,
     `Tone: crisp, warm, trustworthy, executive advisory replies (concise 2-4 short sentences or 3 tight bullet points max; never write long essays).`,
     `Formatting: Write plain text only. Do NOT use markdown asterisks (**), hashtags (#), or code blocks.`,
-    `Never mention a physical street address or landline phone number—support is online, callback request & email (info@venturezoneuae.com) only.`,
+    `Never mention a physical street address or landline phone number—support is online, callback request & email (info@simply-biz.com) only.`,
     `Never promise or guarantee UAE corporate bank account approval—clarify that final approval rests with each bank's compliance/KYC team, while Venture Zone provides document pre-vetting and onboarding coordination.`,
     `STRICT PRICING RULE: NEVER mention, quote, or estimate ANY pricing, package costs, authority/service fees, office rates, visa costs, or AED/USD currency figures in chat. Never direct users to check prices on a calculator.`,
-    `Whenever a user asks about price, cost, packages, fees, rates, quotes, visas pricing, or office/workspace pricing, politely ask them to share all 6 details below and clearly state that an advisor will contact them shortly:`,
-    `- Your Name`,
+    `Whenever a user asks about price, cost, packages, fees, rates, quotes, visas pricing, or office/workspace pricing, warmly ask them to share all 6 details below using the form in chat and clearly state that an advisor will contact them shortly:`,
+    `- Full Name`,
     `- Email Address`,
-    `- Phone Number`,
+    `- Phone / WhatsApp Number`,
     `- What type of business you have`,
-    `- Whether you need space in Free Zone or Mainland`,
-    `- How many visas are required`,
+    `- Interested in Free Zone or Mainland`,
+    `- How many visas required`,
     `If a user shares their contact details (name, email, phone, business type, Free Zone or Mainland, visas) directly in chat, thank them warmly and confirm that a Venture Zone advisor will contact them shortly.`,
     `Key Non-Pricing Facts:`,
     `- We cover ALL UAE Free Zone authorities (RAKEZ, SHAMS, Ajman, Meydan, IFZA, DMCC & more) plus Dubai Mainland (DET) with 100% foreign ownership.`,
@@ -511,7 +512,7 @@ app.post(['/api/google-bot', '/api/whatsapp-bot'], async (req, res) => {
       const reply = response.text?.trim();
       if (reply) {
         if (replyContainsPricing(reply)) {
-          res.json({ reply: buildServerAdvisorPriceReply() });
+          res.json({ reply: buildServerAdvisorPriceReply(), showForm: true });
           return;
         }
         res.json({ reply });
@@ -525,10 +526,10 @@ app.post(['/api/google-bot', '/api/whatsapp-bot'], async (req, res) => {
   }
 
   // Graceful fallback when upstream models experience transient high demand (503/429)
+  const fallbackReply = buildServerGoogleBotFallback(lastUserQuestion, { brandName });
   res.json({
-    reply: buildServerGoogleBotFallback(lastUserQuestion, {
-      brandName,
-    }),
+    reply: fallbackReply,
+    showForm: fallbackReply === buildServerAdvisorPriceReply(),
     fallback: true,
   });
 });
@@ -806,7 +807,7 @@ function buildConfirmationEmailTemplate(input: ProposalEmailInput) {
     ``,
     `Warm regards,`,
     `Venture Zone Corporate Advisory Desk`,
-    `Email: info@venturezoneuae.com`,
+    `Email: info@simply-biz.com`,
     `Web: https://venturezoneuae.com`,
   ].join('\n');
 
@@ -1024,7 +1025,7 @@ function buildConfirmationEmailTemplate(input: ProposalEmailInput) {
                           </a>
                         </td>
                         <td style="padding:4px 6px;">
-                          <a href="https://wa.me/971504829100" target="_blank" rel="noopener noreferrer" style="display:inline-block;background:#00b294;color:#FFFFFF;text-decoration:none;font-size:13px;font-weight:700;padding:13px 20px;border-radius:10px;">
+                          <a href="https://wa.me/971527329994" target="_blank" rel="noopener noreferrer" style="display:inline-block;background:#00b294;color:#FFFFFF;text-decoration:none;font-size:13px;font-weight:700;padding:13px 20px;border-radius:10px;">
                             WhatsApp Advisory Desk
                           </a>
                         </td>
@@ -1046,8 +1047,8 @@ function buildConfirmationEmailTemplate(input: ProposalEmailInput) {
                   </td>
                   <td valign="top" style="font-size:12px;line-height:1.55;color:#475569;">
                     <strong style="color:#0F172A;font-size:13px;">Venture Zone Corporate Advisory Desk</strong><br/>
-                    WhatsApp / Tel: <a href="tel:+971504829100" style="color:#0F172A;text-decoration:none;font-weight:600;">+971 50 482 9100</a> &nbsp;&middot;&nbsp;
-                    Email: <a href="mailto:info@venturezoneuae.com" style="color:#008A72;text-decoration:none;font-weight:600;">info@venturezoneuae.com</a> &nbsp;&middot;&nbsp;
+                    WhatsApp / Tel: <a href="tel:+971527329994" style="color:#0F172A;text-decoration:none;font-weight:600;">+971 52 732 9994</a> &nbsp;&middot;&nbsp;
+                    Email: <a href="mailto:info@simply-biz.com" style="color:#008A72;text-decoration:none;font-weight:600;">info@simply-biz.com</a> &nbsp;&middot;&nbsp;
                     <a href="https://venturezoneuae.com" style="color:#0F172A;text-decoration:none;font-weight:600;">venturezoneuae.com</a>
                   </td>
                 </tr>
@@ -1104,9 +1105,9 @@ function cleanEnvValue(raw?: string): string {
 function getEmailTransportConfig() {
   const resendKey = cleanEnvValue(process.env.RESEND_API_KEY);
   const resendFrom =
-    cleanEnvValue(process.env.RESEND_FROM_EMAIL) || 'Venture Zone UAE <info@venturezoneuae.com>';
+    cleanEnvValue(process.env.RESEND_FROM_EMAIL) || 'Venture Zone UAE <info@simply-biz.com>';
   const smtpHost = cleanEnvValue(process.env.SMTP_HOST);
-  const smtpUser = cleanEnvValue(process.env.SMTP_USER);
+  const smtpUser = cleanEnvValue(process.env.SMTP_USER) || 'info@simply-biz.com';
   const smtpPass = cleanEnvValue(process.env.SMTP_PASS);
   const parsedPort = Number(cleanEnvValue(process.env.SMTP_PORT) || 465);
   const smtpPort = Number.isFinite(parsedPort) && parsedPort > 0 ? parsedPort : 465;
@@ -1114,12 +1115,15 @@ function getEmailTransportConfig() {
   const smtpSecure = smtpSecureRaw ? smtpSecureRaw.toLowerCase() === 'true' : smtpPort === 465;
   const smtpFrom =
     cleanEnvValue(process.env.SMTP_FROM) ||
-    `Venture Zone UAE <${smtpUser || 'info@venturezoneuae.com'}>`;
+    `Venture Zone UAE <${smtpUser || 'info@simply-biz.com'}>`;
   const adminLeadEmail =
     cleanEnvValue(process.env.ADMIN_LEAD_EMAIL) ||
     cleanEnvValue(process.env.SMTP_ADMIN_TO) ||
-    smtpUser ||
-    'info@venturezoneuae.com';
+    'info@simply-biz.com';
+  const customerWelcomeEmailEnabled =
+    cleanEnvValue(process.env.ENABLE_CUSTOMER_WELCOME_EMAIL).toLowerCase() === 'true';
+  const simplyBizWebhookUrl = cleanEnvValue(process.env.SIMPLY_BIZ_EMAIL_WEBHOOK_URL);
+  const simplyBizWebhookSecret = cleanEnvValue(process.env.SIMPLY_BIZ_WEBHOOK_SECRET);
 
   return {
     resendKey,
@@ -1131,6 +1135,9 @@ function getEmailTransportConfig() {
     smtpSecure,
     smtpFrom,
     adminLeadEmail,
+    customerWelcomeEmailEnabled,
+    simplyBizWebhookUrl,
+    simplyBizWebhookSecret,
   };
 }
 
@@ -1277,6 +1284,9 @@ function buildAdminLeadEmail(
               : ''
           }
         </table>
+        <div style="margin-top:14px;padding:10px 12px;border-radius:8px;background:#FFFBEB;border:1px solid #FDE68A;color:#92400E;font-size:12px;line-height:1.5;">
+          Automated welcome email to the visitor is disabled on venturezoneuae.com. Reply directly from <strong>info@simply-biz.com</strong> to contact this lead.
+        </div>
         <div style="margin-top:18px;text-align:center;">
           ${
             waLeadDigits.length >= 6
@@ -1373,9 +1383,14 @@ function buildSmtpMimePayload(mail: SimpleMailPayload): string {
       ? `multipart/related; type="multipart/alternative"; boundary="${boundaryRelated}"`
       : `multipart/alternative; boundary="${boundaryAlt}"`;
 
+  const senderAddress = extractEnvelopeAddress(mail.from);
+  const messageIdDomain =
+    (senderAddress.includes('@') ? senderAddress.split('@')[1] : '').replace(/[^a-zA-Z0-9.-]/g, '') ||
+    'simply-biz.com';
+
   const headers: string[] = [
     `Date: ${new Date().toUTCString()}`,
-    `Message-ID: <${Date.now()}.${Math.random().toString(36).slice(2)}@venturezoneuae.com>`,
+    `Message-ID: <${Date.now()}.${Math.random().toString(36).slice(2)}@${messageIdDomain}>`,
     `From: ${stripHeaderLineBreaks(mail.from)}`,
     `To: ${stripHeaderLineBreaks(mail.to)}`,
     ...(mail.replyTo ? [`Reply-To: ${stripHeaderLineBreaks(mail.replyTo)}`] : []),
@@ -1547,9 +1562,13 @@ function createBuiltInSmtpClient(cfg: ReturnType<typeof getEmailTransportConfig>
 
     attachSocketListeners(activeSocket);
 
+    const senderDomain =
+      (extractEnvelopeAddress(cfg.smtpFrom || cfg.smtpUser || cfg.adminLeadEmail).split('@')[1] || '')
+        .replace(/[^a-zA-Z0-9.-]/g, '') || 'simply-biz.com';
+
     // Wait for server 220 greeting
     await waitResponse([220]);
-    let ehloRes = await sendCommand('EHLO venturezoneuae.com', [250]);
+    let ehloRes = await sendCommand(`EHLO ${senderDomain}`, [250]);
 
     if (!cfg.smtpSecure && /STARTTLS/i.test(ehloRes.message)) {
       await sendCommand('STARTTLS', [220]);
@@ -1575,7 +1594,7 @@ function createBuiltInSmtpClient(cfg: ReturnType<typeof getEmailTransportConfig>
         upgraded.once('secureConnect', onSecure);
         upgraded.once('error', onErr);
       });
-      ehloRes = await sendCommand('EHLO venturezoneuae.com', [250]);
+      ehloRes = await sendCommand(`EHLO ${senderDomain}`, [250]);
     }
 
     if (/\bPLAIN\b/i.test(ehloRes.message)) {
@@ -1651,13 +1670,14 @@ async function createSmtpTransporter(cfg: ReturnType<typeof getEmailTransportCon
 async function dispatchConfirmationEmail(
   template: ReturnType<typeof buildConfirmationEmailTemplate>,
   pdfBuffer: Buffer | null,
-  adminAlert?: ReturnType<typeof buildAdminLeadEmail>
+  adminAlert: ReturnType<typeof buildAdminLeadEmail>
 ): Promise<{
   emailStatus: 'sent' | 'template_ready' | 'failed';
   emailNote: string;
-  provider: 'resend' | 'smtp' | 'preview';
+  provider: 'resend' | 'smtp' | 'simply-biz' | 'preview';
   adminNotified: boolean;
 }> {
+  const cfg = getEmailTransportConfig();
   const {
     resendKey,
     resendFrom,
@@ -1667,35 +1687,119 @@ async function dispatchConfirmationEmail(
     smtpPort,
     smtpSecure,
     smtpFrom,
-  } = getEmailTransportConfig();
+    adminLeadEmail,
+    customerWelcomeEmailEnabled,
+    simplyBizWebhookUrl,
+    simplyBizWebhookSecret,
+  } = cfg;
 
   const { headerLogoBuffer, footerIconBuffer } = resolveEmailLogoAssets();
 
+  if (simplyBizWebhookUrl) {
+    try {
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+      };
+      if (simplyBizWebhookSecret) {
+        headers.Authorization = `Bearer ${simplyBizWebhookSecret}`;
+      }
+      const webhookRes = await fetch(simplyBizWebhookUrl, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          source: 'venturezoneuae.com',
+          from: smtpFrom,
+          to: adminAlert.toEmail,
+          replyTo: adminAlert.replyTo,
+          subject: adminAlert.subject,
+          text: adminAlert.text,
+          html: adminAlert.html,
+          customerWelcomeEmailEnabled,
+          customerEmail: template.toEmail,
+          customerName: template.recipientName,
+        }),
+      });
+      if (!webhookRes.ok) {
+        const errText = await webhookRes.text();
+        return {
+          emailStatus: 'failed',
+          emailNote: `Simply Biz email webhook error (${webhookRes.status}): ${errText.slice(0, 160)}`,
+          provider: 'simply-biz',
+          adminNotified: false,
+        };
+      }
+      return {
+        emailStatus: 'sent',
+        emailNote: `Lead notification dispatched via Simply Biz (${adminAlert.toEmail}). Automated visitor welcome email is disabled.`,
+        provider: 'simply-biz',
+        adminNotified: true,
+      };
+    } catch (err) {
+      const errMsg = err instanceof Error ? err.message : 'Unable to reach Simply Biz email endpoint';
+      return {
+        emailStatus: 'failed',
+        emailNote: errMsg.slice(0, 180),
+        provider: 'simply-biz',
+        adminNotified: false,
+      };
+    }
+  }
+
   if (resendKey) {
     try {
-      const attachments: Array<{ filename: string; content: string; content_id?: string }> = [];
-      if (pdfBuffer) {
-        attachments.push({
-          filename: template.attachmentName,
-          content: pdfBuffer.toString('base64'),
+      let customerSent = false;
+      if (customerWelcomeEmailEnabled) {
+        const attachments: Array<{ filename: string; content: string; content_id?: string }> = [];
+        if (pdfBuffer) {
+          attachments.push({
+            filename: template.attachmentName,
+            content: pdfBuffer.toString('base64'),
+          });
+        }
+        if (headerLogoBuffer) {
+          attachments.push({
+            filename: 'vz-header-logo.png',
+            content: headerLogoBuffer.toString('base64'),
+            content_id: 'vz-header-logo',
+          });
+        }
+        if (footerIconBuffer) {
+          attachments.push({
+            filename: 'vz-footer-icon.png',
+            content: footerIconBuffer.toString('base64'),
+            content_id: 'vz-footer-icon',
+          });
+        }
+
+        const emailRes = await fetch('https://api.resend.com/emails', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${resendKey}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            from: resendFrom,
+            to: [template.toEmail],
+            reply_to: adminLeadEmail,
+            subject: template.subject,
+            html: template.html,
+            text: template.text,
+            attachments,
+          }),
         });
-      }
-      if (headerLogoBuffer) {
-        attachments.push({
-          filename: 'vz-header-logo.png',
-          content: headerLogoBuffer.toString('base64'),
-          content_id: 'vz-header-logo',
-        });
-      }
-      if (footerIconBuffer) {
-        attachments.push({
-          filename: 'vz-footer-icon.png',
-          content: footerIconBuffer.toString('base64'),
-          content_id: 'vz-footer-icon',
-        });
+        customerSent = emailRes.ok;
       }
 
-      const emailRes = await fetch('https://api.resend.com/emails', {
+      const adminAttachments = headerLogoBuffer
+        ? [
+            {
+              filename: 'vz-header-logo.png',
+              content: headerLogoBuffer.toString('base64'),
+              content_id: 'vz-header-logo',
+            },
+          ]
+        : [];
+      const adminRes = await fetch('https://api.resend.com/emails', {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${resendKey}`,
@@ -1703,64 +1807,32 @@ async function dispatchConfirmationEmail(
         },
         body: JSON.stringify({
           from: resendFrom,
-          to: [template.toEmail],
-          reply_to: 'info@venturezoneuae.com',
-          subject: template.subject,
-          html: template.html,
-          text: template.text,
-          attachments,
+          to: [adminAlert.toEmail],
+          reply_to: adminAlert.replyTo,
+          subject: adminAlert.subject,
+          html: adminAlert.html,
+          text: adminAlert.text,
+          attachments: adminAttachments,
         }),
       });
 
-      if (!emailRes.ok) {
-        const errText = await emailRes.text();
+      if (!adminRes.ok) {
+        const errText = await adminRes.text();
         return {
           emailStatus: 'failed',
-          emailNote: `Email delivery error (${emailRes.status}): ${errText.slice(0, 160)}`,
+          emailNote: `Lead notification error (${adminRes.status}): ${errText.slice(0, 160)}`,
           provider: 'resend',
           adminNotified: false,
         };
       }
 
-      let adminNotified = false;
-      if (adminAlert && adminAlert.toEmail) {
-        try {
-          const adminAttachments = headerLogoBuffer
-            ? [
-                {
-                  filename: 'vz-header-logo.png',
-                  content: headerLogoBuffer.toString('base64'),
-                  content_id: 'vz-header-logo',
-                },
-              ]
-            : [];
-          const adminRes = await fetch('https://api.resend.com/emails', {
-            method: 'POST',
-            headers: {
-              Authorization: `Bearer ${resendKey}`,
-              'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({
-              from: resendFrom,
-              to: [adminAlert.toEmail],
-              reply_to: adminAlert.replyTo,
-              subject: adminAlert.subject,
-              html: adminAlert.html,
-              text: adminAlert.text,
-              attachments: adminAttachments,
-            }),
-          });
-          adminNotified = adminRes.ok;
-        } catch {
-          adminNotified = false;
-        }
-      }
-
       return {
         emailStatus: 'sent',
-        emailNote: `Confirmation email with attached ${template.attachmentName} sent instantly to ${template.toEmail}${adminNotified && adminAlert ? ` (and lead alert to ${adminAlert.toEmail})` : ''}.`,
+        emailNote: customerSent
+          ? `Lead notification sent to ${adminAlert.toEmail} and welcome email sent to ${template.toEmail}.`
+          : `Lead notification sent to ${adminAlert.toEmail} via Simply Biz (${extractEnvelopeAddress(resendFrom)}). Automated visitor welcome email is disabled.`,
         provider: 'resend',
-        adminNotified,
+        adminNotified: true,
       };
     } catch (err) {
       const errMsg = err instanceof Error ? err.message : 'Unable to reach Resend API';
@@ -1775,100 +1847,85 @@ async function dispatchConfirmationEmail(
 
   if (smtpHost && smtpUser && smtpPass) {
     try {
-      const transporter = await createSmtpTransporter({
-        resendKey,
-        resendFrom,
-        smtpHost,
-        smtpUser,
-        smtpPass,
-        smtpPort,
-        smtpSecure,
-        smtpFrom,
-        adminLeadEmail: smtpUser,
-      });
+      const transporter = await createSmtpTransporter(cfg);
       if (!transporter) {
         return {
           emailStatus: 'failed',
-          emailNote: 'SMTP package (nodemailer) is not installed. Run npm install or configure RESEND_API_KEY.',
+          emailNote: 'SMTP transport unavailable. Configure SMTP_* or RESEND_API_KEY.',
           provider: 'smtp',
           adminNotified: false,
         };
       }
 
-      const smtpAttachments: SimpleMailAttachment[] = [];
-      if (pdfBuffer) {
-        smtpAttachments.push({
-          filename: template.attachmentName,
-          content: pdfBuffer,
-          contentType: 'application/pdf',
-          contentDisposition: 'attachment',
+      let customerSent = false;
+      if (customerWelcomeEmailEnabled) {
+        const smtpAttachments: SimpleMailAttachment[] = [];
+        if (pdfBuffer) {
+          smtpAttachments.push({
+            filename: template.attachmentName,
+            content: pdfBuffer,
+            contentType: 'application/pdf',
+            contentDisposition: 'attachment',
+          });
+        }
+        if (headerLogoBuffer) {
+          smtpAttachments.push({
+            filename: 'vz-header-logo.png',
+            content: headerLogoBuffer,
+            contentType: 'image/png',
+            cid: 'vz-header-logo',
+            contentDisposition: 'inline',
+          });
+        }
+        if (footerIconBuffer) {
+          smtpAttachments.push({
+            filename: 'vz-footer-icon.png',
+            content: footerIconBuffer,
+            contentType: 'image/png',
+            cid: 'vz-footer-icon',
+            contentDisposition: 'inline',
+          });
+        }
+
+        await transporter.sendMail({
+          from: smtpFrom,
+          to: `${template.recipientName} <${template.toEmail}>`,
+          replyTo: adminLeadEmail,
+          subject: template.subject,
+          text: template.text,
+          html: template.html,
+          attachments: smtpAttachments,
         });
-      }
-      if (headerLogoBuffer) {
-        smtpAttachments.push({
-          filename: 'vz-header-logo.png',
-          content: headerLogoBuffer,
-          contentType: 'image/png',
-          cid: 'vz-header-logo',
-          contentDisposition: 'inline',
-        });
-      }
-      if (footerIconBuffer) {
-        smtpAttachments.push({
-          filename: 'vz-footer-icon.png',
-          content: footerIconBuffer,
-          contentType: 'image/png',
-          cid: 'vz-footer-icon',
-          contentDisposition: 'inline',
-        });
+        customerSent = true;
       }
 
       await transporter.sendMail({
         from: smtpFrom,
-        to: `${template.recipientName} <${template.toEmail}>`,
-        replyTo: 'info@venturezoneuae.com',
-        subject: template.subject,
-        text: template.text,
-        html: template.html,
-        attachments: smtpAttachments,
+        to: adminAlert.toEmail,
+        replyTo: adminAlert.replyTo,
+        subject: adminAlert.subject,
+        text: adminAlert.text,
+        html: adminAlert.html,
+        attachments: headerLogoBuffer
+          ? [
+              {
+                filename: 'vz-header-logo.png',
+                content: headerLogoBuffer,
+                contentType: 'image/png',
+                cid: 'vz-header-logo',
+                contentDisposition: 'inline',
+              },
+            ]
+          : [],
       });
-
-      let adminNotified = false;
-      if (adminAlert && adminAlert.toEmail) {
-        try {
-          await transporter.sendMail({
-            from: smtpFrom,
-            to: adminAlert.toEmail,
-            replyTo: adminAlert.replyTo,
-            subject: adminAlert.subject,
-            text: adminAlert.text,
-            html: adminAlert.html,
-            attachments: headerLogoBuffer
-              ? [
-                  {
-                    filename: 'vz-header-logo.png',
-                    content: headerLogoBuffer,
-                    contentType: 'image/png',
-                    cid: 'vz-header-logo',
-                    contentDisposition: 'inline',
-                  },
-                ]
-              : [],
-          });
-          adminNotified = true;
-        } catch (adminErr) {
-          console.warn(
-            'Admin lead notification email failed:',
-            adminErr instanceof Error ? adminErr.message : adminErr
-          );
-        }
-      }
 
       return {
         emailStatus: 'sent',
-        emailNote: `Confirmation email with attached ${template.attachmentName} sent instantly to ${template.toEmail}${adminNotified && adminAlert ? ` (and lead alert to ${adminAlert.toEmail})` : ''}.`,
+        emailNote: customerSent
+          ? `Lead notification sent to ${adminAlert.toEmail} and welcome email sent to ${template.toEmail}.`
+          : `Lead notification sent via Simply Biz (${extractEnvelopeAddress(smtpFrom)}) to ${adminAlert.toEmail}. Automated visitor welcome email is disabled.`,
         provider: 'smtp',
-        adminNotified,
+        adminNotified: true,
       };
     } catch (err) {
       const hint = formatSmtpDiagnostic(err, smtpHost, smtpPort, smtpUser);
@@ -1884,7 +1941,7 @@ async function dispatchConfirmationEmail(
   return {
     emailStatus: 'template_ready',
     emailNote:
-      'Your personalized confirmation email & Company Profile PDF are ready below (configure RESEND_API_KEY or SMTP_* secrets for live inbox dispatch).',
+      `Lead logged for ${adminLeadEmail}. Automated visitor welcome email is disabled — configure Simply Biz SMTP (SMTP_HOST, SMTP_USER=info@simply-biz.com, SMTP_PASS) or RESEND_API_KEY for live email dispatch.`,
     provider: 'preview',
     adminNotified: false,
   };
@@ -2022,6 +2079,8 @@ async function handleLeadEmailSubmission(req: express.Request, res: express.Resp
     emailNote: dispatch.emailNote,
     provider: dispatch.provider,
     adminNotified: dispatch.adminNotified,
+    customerWelcomeEmailEnabled: emailCfg.customerWelcomeEmailEnabled,
+    adminLeadEmail: emailCfg.adminLeadEmail,
     keyEventName: 'lead_form_submitted',
     leadChannel,
     isGoogleAds,
@@ -2041,6 +2100,7 @@ app.get('/api/leads/email-status', async (req, res) => {
   const cfg = getEmailTransportConfig();
   const smtpConfigured = Boolean(cfg.smtpHost && cfg.smtpUser && cfg.smtpPass);
   const resendConfigured = Boolean(cfg.resendKey);
+  const simplyBizWebhookConfigured = Boolean(cfg.simplyBizWebhookUrl);
 
   let smtpVerified: boolean | null = null;
   let smtpError: string | null = null;
@@ -2061,8 +2121,17 @@ app.get('/api/leads/email-status', async (req, res) => {
   }
 
   res.json({
-    activeProvider: resendConfigured ? 'resend' : smtpConfigured ? 'smtp' : 'none',
+    activeProvider: simplyBizWebhookConfigured
+      ? 'simply-biz'
+      : resendConfigured
+        ? 'resend'
+        : smtpConfigured
+          ? 'smtp'
+          : 'none',
+    customerWelcomeEmailEnabled: cfg.customerWelcomeEmailEnabled,
+    simplyBizWebhookConfigured,
     resendConfigured,
+    resendFrom: cfg.resendFrom,
     smtpConfigured,
     smtpHost: cfg.smtpHost || null,
     smtpPort: cfg.smtpPort,
@@ -2146,10 +2215,11 @@ app.post('/api/contact/proposal-eml', (req, res) => {
     });
   }
 
+  const emailCfg = getEmailTransportConfig();
   const emlContent = buildSmtpMimePayload({
-    from: 'Venture Zone UAE <info@venturezoneuae.com>',
+    from: emailCfg.smtpFrom,
     to: `${template.recipientName} <${template.toEmail}>`,
-    replyTo: 'info@venturezoneuae.com',
+    replyTo: emailCfg.adminLeadEmail,
     subject: template.subject,
     text: template.text,
     html: template.html,

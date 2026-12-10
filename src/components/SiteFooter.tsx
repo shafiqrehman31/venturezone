@@ -1,6 +1,4 @@
-import { useState } from 'react';
-import { ArrowUpRight, FileDown, Loader2, MessageCircle } from 'lucide-react';
-import { downloadProposalBooklet } from '../lib/downloadBooklet';
+import { ArrowUpRight, MessageCircle } from 'lucide-react';
 import type { CmsLandingConfig, NavMenuItem } from '../types/domain';
 import { LEGAL_PAGE_LINKS } from './LegalPages';
 
@@ -8,27 +6,30 @@ interface SiteFooterProps {
   cms: Omit<CmsLandingConfig, 'updatedAt'>;
   navItems: NavMenuItem[];
   onNavigate: (slug: string) => void;
+  onNavigateSection?: (anchorId: string) => void;
 }
 
 export function SiteFooter({
   cms,
   navItems,
   onNavigate,
+  onNavigateSection,
 }: SiteFooterProps) {
-  const [downloadingBooklet, setDownloadingBooklet] = useState(false);
   const rawSite = cms.siteName?.trim();
   const brandName = !rawSite || rawSite === 'Meridian Setup' ? 'venturezoneuae.com' : rawSite;
   const cleanWaDigits = cms.whatsappNumber.replace(/[^\d]/g, '');
   const visibleNav = navItems.filter((n) => n.visible).sort((a, b) => a.order - b.order);
 
-  async function handleBookletDownload() {
-    if (downloadingBooklet) return;
-    setDownloadingBooklet(true);
-    try {
-      await downloadProposalBooklet();
-    } finally {
-      setDownloadingBooklet(false);
+  function handleSectionAnchorClick(e: React.MouseEvent<HTMLAnchorElement>, anchorId: string) {
+    e.preventDefault();
+    if (onNavigateSection) {
+      onNavigateSection(anchorId);
+      return;
     }
+    onNavigate('home');
+    window.setTimeout(() => {
+      document.getElementById(anchorId)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 80);
   }
 
   const configuredSocialLinks = [
@@ -174,46 +175,49 @@ export function SiteFooter({
             <h3 className="font-display text-sm font-bold text-white">Formation Tools</h3>
             <ul className="mt-4 space-y-2.5 text-sm text-slate-300">
               <li>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onNavigate('home');
-                    setTimeout(() => {
-                      document.getElementById('cost-calculator')?.scrollIntoView({ behavior: 'smooth' });
-                    }, 60);
-                  }}
-                  className="transition-colors hover:text-[#00b294]"
+                <a
+                  href="/#packages"
+                  onClick={(e) => handleSectionAnchorClick(e, 'packages')}
+                  className="inline-block transition-colors hover:text-[#00b294]"
+                >
+                  Packages
+                </a>
+              </li>
+              <li>
+                <a
+                  href="/#our-process"
+                  onClick={(e) => handleSectionAnchorClick(e, 'our-process')}
+                  className="inline-block transition-colors hover:text-[#00b294]"
+                >
+                  Our Process
+                </a>
+              </li>
+              <li>
+                <a
+                  href="/#reviews"
+                  onClick={(e) => handleSectionAnchorClick(e, 'reviews')}
+                  className="inline-block transition-colors hover:text-[#00b294]"
+                >
+                  Reviews
+                </a>
+              </li>
+              <li>
+                <a
+                  href="/#cost-calculator"
+                  onClick={(e) => handleSectionAnchorClick(e, 'cost-calculator')}
+                  className="inline-block transition-colors hover:text-[#00b294]"
                 >
                   Instant Cost Calculator
-                </button>
+                </a>
               </li>
               <li>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onNavigate('home');
-                    setTimeout(() => {
-                      document.getElementById('pricing')?.scrollIntoView({ behavior: 'smooth' });
-                    }, 60);
-                  }}
-                  className="transition-colors hover:text-[#00b294]"
-                >
-                  Transparent AED Packages
-                </button>
-              </li>
-              <li>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onNavigate('home');
-                    setTimeout(() => {
-                      document.getElementById('tracker')?.scrollIntoView({ behavior: 'smooth' });
-                    }, 60);
-                  }}
-                  className="transition-colors hover:text-[#00b294]"
+                <a
+                  href="/#tracker"
+                  onClick={(e) => handleSectionAnchorClick(e, 'tracker')}
+                  className="inline-block transition-colors hover:text-[#00b294]"
                 >
                   Live Progress Tracker
-                </button>
+                </a>
               </li>
               <li>
                 <button
@@ -224,21 +228,7 @@ export function SiteFooter({
                   Contact Us
                 </button>
               </li>
-              <li>
-                <button
-                  type="button"
-                  disabled={downloadingBooklet}
-                  onClick={handleBookletDownload}
-                  className="inline-flex items-center gap-1.5 font-medium text-[#00b294] transition-colors hover:text-[#2DD4BF] disabled:opacity-60"
-                >
-                  {downloadingBooklet ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <FileDown className="h-3.5 w-3.5" />
-                  )}
-                  <span>{downloadingBooklet ? 'Preparing PDF...' : 'Download Process Details'}</span>
-                </button>
-              </li>
+              
             </ul>
           </div>
 
@@ -263,20 +253,6 @@ export function SiteFooter({
                   <span>Chat on WhatsApp</span>
                   <ArrowUpRight className="h-3.5 w-3.5" />
                 </a>
-
-                <button
-                  type="button"
-                  disabled={downloadingBooklet}
-                  onClick={handleBookletDownload}
-                  className="flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/5 px-3.5 text-xs font-semibold text-white transition-colors hover:border-[#ff0031]/50 hover:bg-white/10 disabled:opacity-60"
-                >
-                  {downloadingBooklet ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin text-[#ff0031]" />
-                  ) : (
-                    <FileDown className="h-3.5 w-3.5 text-[#ff0031]" />
-                  )}
-                  <span>{downloadingBooklet ? 'Preparing PDF...' : 'Download Process Details'}</span>
-                </button>
               </div>
             </div>
           </div>

@@ -589,7 +589,7 @@ export function GuidesContactPage({
       return;
     }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
-      setErrorMsg('Please enter a valid email address so we can send your confirmation & PDF.');
+      setErrorMsg('Please enter a valid email address so our advisor can follow up with you.');
       return;
     }
 
@@ -702,7 +702,7 @@ export function GuidesContactPage({
       await batch.commit();
 
       let emailStatus: ContactEmailStatus = 'template_ready';
-      let emailNote = 'Your consultation confirmation email & Company Profile PDF are ready.';
+      let emailNote = 'Your consultation request has been logged with our advisory desk (info@simply-biz.com).';
       let emailProvider: string | undefined;
       let emailTemplate: LeadEmailTemplateSummary | undefined;
 

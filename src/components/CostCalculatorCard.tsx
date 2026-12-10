@@ -229,7 +229,7 @@ export function CostCalculatorCard({
       await batch.commit();
 
       let emailStatus: ContactEmailStatus = 'template_ready';
-      let emailNote = 'Your personalized confirmation email & Company Profile PDF are ready.';
+      let emailNote = 'Your quote request has been logged with our advisory desk (info@simply-biz.com).';
       let emailProvider: string | undefined;
       let emailTemplate: LeadEmailTemplateSummary | undefined;
 
@@ -627,7 +627,7 @@ export function CostCalculatorCard({
 
             <div>
               <label htmlFor="lead-email" className="mb-1 block text-xs font-semibold text-[#1E293B]">
-                Email Address (Instant Quote &amp; PDF)
+                Email Address
               </label>
               <input
                 id="lead-email"

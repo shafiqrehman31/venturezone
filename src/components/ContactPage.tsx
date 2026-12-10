@@ -98,7 +98,7 @@ export function ContactPage({ cms, onStartQuote, onLeadSubmitted }: ContactPageP
 
     let emailStatus: ContactEmailStatus = 'template_ready';
     let emailSubject = `Your UAE Business Setup Proposal & Company Profile — ${jurisdiction}`;
-    let emailNote = 'Proposal template prepared with attached Company Profile PDF.';
+    let emailNote = 'Inquiry logged and sent to our advisory desk (info@simply-biz.com).';
     let emailProvider: string | undefined;
     let templateBody = '';
     let attachmentName = 'venturezoneuae-company-profile.pdf';
@@ -301,7 +301,7 @@ export function ContactPage({ cms, onStartQuote, onLeadSubmitted }: ContactPageP
                 </div>
                 <div>
                   <div className="font-bold text-[#111827]">Direct Proposal Email</div>
-                  <div className="text-xs text-slate-600">info@venturezoneuae.com</div>
+                  <div className="text-xs text-slate-600">info@simply-biz.com</div>
                 </div>
               </div>
 
@@ -322,10 +322,10 @@ export function ContactPage({ cms, onStartQuote, onLeadSubmitted }: ContactPageP
                   <Paperclip className="h-5 w-5" />
                 </div>
                 <div>
-                  <div className="font-bold text-[#111827]">Instant Proposal Email &amp; PDF</div>
+                  <div className="font-bold text-[#111827]">Advisor Review &amp; Custom Proposal</div>
                   <div className="text-xs text-slate-600">
-                    Submitting prepares an email proposal to your inbox with our attached Company
-                    Profile PDF.
+                    Your inquiry goes straight to our advisory team at info@simply-biz.com so a senior
+                    advisor can contact you directly.
                   </div>
                 </div>
               </div>
@@ -377,8 +377,8 @@ export function ContactPage({ cms, onStartQuote, onLeadSubmitted }: ContactPageP
                       }`}
                     >
                       {preview.emailStatus === 'sent'
-                        ? 'Email Sent with PDF'
-                        : 'Proposal Email Ready'}
+                        ? 'Sent to Advisory Desk'
+                        : 'Logged for Advisor Follow-Up'}
                     </span>
                   </div>
                   <div className="mt-1">
@@ -423,8 +423,8 @@ export function ContactPage({ cms, onStartQuote, onLeadSubmitted }: ContactPageP
                   Request Company Profile &amp; Custom Quote
                 </h2>
                 <p className="mt-1 text-xs text-slate-500">
-                  Your details go straight to our advisor desk and prepare your personalized
-                  email proposal with our Company Profile PDF attached.
+                  Your details go straight to our advisory desk at info@simply-biz.com so a senior
+                  UAE advisor can review your request and follow up directly.
                 </p>
               </div>
 
@@ -446,7 +446,7 @@ export function ContactPage({ cms, onStartQuote, onLeadSubmitted }: ContactPageP
 
                 <div>
                   <label htmlFor="contact-email" className="mb-1 block text-xs font-semibold text-[#1E293B]">
-                    Email Address (Proposal &amp; PDF Recipient)
+                    Email Address
                   </label>
                   <input
                     id="contact-email"
@@ -559,12 +559,12 @@ export function ContactPage({ cms, onStartQuote, onLeadSubmitted }: ContactPageP
                 {submitting ? (
                   <>
                     <Loader2 className="h-4 w-4 animate-spin" />
-                    <span>Sending Inquiry &amp; Preparing Email Proposal...</span>
+                    <span>Sending Inquiry to Advisory Desk...</span>
                   </>
                 ) : (
                   <>
                     <Mail className="h-4 w-4" />
-                    <span>Send Inquiry &amp; Receive Proposal PDF</span>
+                    <span>Send Inquiry to Advisor</span>
                   </>
                 )}
               </button>
