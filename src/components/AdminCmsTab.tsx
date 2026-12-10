@@ -428,7 +428,7 @@ export function AdminCmsTab({ cms, navMenuItems, blogPosts }: AdminCmsTabProps) 
     const cleanPhoneDisplay = truncateUtf8(
       (form.phoneDisplay && form.phoneDisplay !== 'WhatsApp Desk'
         ? form.phoneDisplay
-        : '+971 50 482 9100'
+        : '+971 52 732 9994'
       ).trim(),
       32
     );
@@ -1104,9 +1104,9 @@ export function AdminCmsTab({ cms, navMenuItems, blogPosts }: AdminCmsTabProps) 
                   required
                   minLength={4}
                   maxLength={32}
-                  value={form.phoneDisplay === 'WhatsApp Desk' ? '+971 50 482 9100' : form.phoneDisplay}
+                  value={form.phoneDisplay === 'WhatsApp Desk' ? '+971 52 732 9994' : form.phoneDisplay}
                   onChange={(e) => updateForm({ ...form, phoneDisplay: e.target.value })}
-                  placeholder="+971 50 482 9100"
+                  placeholder="+971 52 732 9994"
                   className="min-h-[42px] w-full rounded-lg border border-slate-300 px-3 font-mono text-sm"
                 />
               </div>
@@ -1121,7 +1121,7 @@ export function AdminCmsTab({ cms, navMenuItems, blogPosts }: AdminCmsTabProps) 
                   maxLength={32}
                   value={form.whatsappNumber}
                   onChange={(e) => updateForm({ ...form, whatsappNumber: e.target.value })}
-                  placeholder="971504829100"
+                  placeholder="971527329994"
                   className="min-h-[42px] w-full rounded-lg border border-slate-300 px-3 font-mono text-sm"
                 />
               </div>

@@ -253,11 +253,19 @@ export function LandingPage() {
             data.promoNotice.startsWith('Special Offer · AED 1,000 Off') ||
             data.promoNotice.startsWith('Lowest Price Guarantee');
 
-          const isLegacyPhone = !data.phoneDisplay || data.phoneDisplay === 'WhatsApp Desk';
+          const rawWaDigits = (data.whatsappNumber || '').replace(/[^\d]/g, '');
+          const isLegacyWhatsapp =
+            !rawWaDigits || rawWaDigits === '971504829100' || rawWaDigits === '504829100';
+          const isLegacyPhone =
+            !data.phoneDisplay ||
+            data.phoneDisplay === 'WhatsApp Desk' ||
+            data.phoneDisplay.replace(/[^\d]/g, '') === '971504829100';
           setCms({
             heroHeadline: data.heroHeadline || DEFAULT_CMS_LANDING.heroHeadline,
             heroSubheadline: data.heroSubheadline || DEFAULT_CMS_LANDING.heroSubheadline,
-            whatsappNumber: data.whatsappNumber || DEFAULT_CMS_LANDING.whatsappNumber,
+            whatsappNumber: isLegacyWhatsapp
+              ? DEFAULT_CMS_LANDING.whatsappNumber
+              : data.whatsappNumber,
             phoneDisplay: isLegacyPhone ? DEFAULT_CMS_LANDING.phoneDisplay : data.phoneDisplay,
             googleRatingScore: data.googleRatingScore || DEFAULT_CMS_LANDING.googleRatingScore,
             googleReviewCount: data.googleReviewCount || DEFAULT_CMS_LANDING.googleReviewCount,

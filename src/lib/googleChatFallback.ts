@@ -15,16 +15,16 @@ export function isChatbotPriceInquiry(text: string): boolean {
 
 export function buildAdvisorContactPrompt(): string {
   return [
-    `Our UAE business setup packages are tailored to your business activity, workspace, and visa needs. Please share the following details:`,
+    `We'd be delighted to prepare a tailored UAE business setup plan for you! Since options depend on your business activity, jurisdiction, and visa needs, please share a few quick details in the form below (or right here in chat):`,
     [
-      `- Your Name`,
+      `- Full Name`,
       `- Email Address`,
-      `- Phone Number`,
+      `- Phone / WhatsApp Number`,
       `- What type of business you have`,
-      `- Need space in Free Zone or Mainland`,
+      `- Interested in Free Zone or Mainland`,
       `- How many visas required`,
     ].join('\n'),
-    `You can reply here with these details or tap "Request Advisor Callback" above, and our advisor will contact you shortly.`,
+    `Once submitted, one of our senior UAE advisors will contact you shortly with the best options for your business.`,
   ].join('\n\n');
 }
 
@@ -131,6 +131,6 @@ export function buildGoogleBotFallbackReply(
 
   return [
     `Hi! I'm Zoya, your ${brandName} UAE Business Setup Specialist. I can help you compare UAE Free Zone vs. Dubai Mainland, required documents, 48-hour licensing timelines, and corporate banking support.`,
-    `If you would like tailored options or consultation, share your name, email, phone, business type, Free Zone or Mainland preference, and how many visas you require—or tap "Request Advisor Callback" above and an advisor will contact you.`,
+    `If you would like tailored options or consultation, share your name, email, phone, business type, whether you're interested in Free Zone or Mainland, and how many visas you require—or tap "Request Advisor Callback" above and an advisor will contact you.`,
   ].join('\n\n');
 }

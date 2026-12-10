@@ -619,7 +619,7 @@ export function CostCalculatorCard({
                   inputMode="tel"
                   value={whatsappNumber}
                   onChange={(e) => setWhatsappNumber(e.target.value)}
-                  placeholder="50 482 9100"
+                  placeholder="52 732 9994"
                   className="min-h-[48px] w-full rounded-lg border border-slate-300 px-3.5 font-mono text-sm text-[#1E293B] placeholder:text-slate-400 focus:border-[#ff0031] focus:outline-none focus:ring-2 focus:ring-[#ff0031]/20"
                 />
               </div>

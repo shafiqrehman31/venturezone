@@ -29,9 +29,9 @@ export function SiteHeader({
     .sort((a, b) => a.order - b.order);
 
   const cleanPhoneLabel =
-    phoneDisplay && phoneDisplay !== 'WhatsApp Desk' ? phoneDisplay.trim() : '+971 50 482 9100';
-  const telHref = `tel:${cleanPhoneLabel.replace(/[^+\d]/g, '') || '+971504829100'}`;
-  const cleanWaDigits = (whatsappNumber || '971504829100').replace(/\D/g, '') || '971504829100';
+    phoneDisplay && phoneDisplay !== 'WhatsApp Desk' ? phoneDisplay.trim() : '+971 52 732 9994';
+  const telHref = `tel:${cleanPhoneLabel.replace(/[^+\d]/g, '') || '+971527329994'}`;
+  const cleanWaDigits = (whatsappNumber || '971527329994').replace(/\D/g, '') || '971527329994';
   const waHref = `https://wa.me/${cleanWaDigits}?text=${encodeURIComponent(
     'Hello Venture Zone UAE, I would like information on Dubai company formation.'
   )}`;

@@ -483,7 +483,7 @@ export function ContactPage({ cms, onStartQuote, onLeadSubmitted }: ContactPageP
                     required
                     value={whatsappNumber}
                     onChange={(e) => setWhatsappNumber(e.target.value)}
-                    placeholder="50 482 9100"
+                    placeholder="52 732 9994"
                     className="min-h-[46px] w-full rounded-xl border border-slate-300 bg-white px-3.5 font-mono text-sm text-[#1E293B] focus:border-[#ff0031] focus:outline-none"
                   />
                 </div>

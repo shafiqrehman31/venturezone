@@ -136,8 +136,8 @@ export const DEFAULT_CMS_LANDING: Omit<CmsLandingConfig, 'updatedAt'> = {
   heroHeadline: 'Dubai Company Formation in 48 Hours',
   heroSubheadline:
     'Government-registered UAE Free Zone & Dubai Mainland company setup with itemized Authority Fees vs. Venture Zone Service Fees and dedicated corporate banking coordination.',
-  whatsappNumber: '971504829100',
-  phoneDisplay: '+971 50 482 9100',
+  whatsappNumber: '971527329994',
+  phoneDisplay: '+971 52 732 9994',
   googleRatingScore: '4.9/5',
   googleReviewCount: '300+ Founders',
   googleProfileUrl: '',

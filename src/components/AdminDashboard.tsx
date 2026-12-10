@@ -126,7 +126,15 @@ export function AdminDashboard({ user, onViewSite }: AdminDashboardProps) {
         } else {
           const existingCms = cmsSnap.docs[0].data() as CmsLandingConfig;
           const isLegacyName = !existingCms.siteName || existingCms.siteName === 'Meridian Setup';
-          const isLegacyPhone = !existingCms.phoneDisplay || existingCms.phoneDisplay === 'WhatsApp Desk';
+          const existingWaDigits = (existingCms.whatsappNumber || '').replace(/[^\d]/g, '');
+          const isLegacyWhatsapp =
+            !existingWaDigits ||
+            existingWaDigits === '971504829100' ||
+            existingWaDigits === '504829100';
+          const isLegacyPhone =
+            !existingCms.phoneDisplay ||
+            existingCms.phoneDisplay === 'WhatsApp Desk' ||
+            existingCms.phoneDisplay.replace(/[^\d]/g, '') === '971504829100';
           const needsReviewsSeed = !Array.isArray(existingCms.founderReviews);
           const needsTeamSeed = !Array.isArray(existingCms.teamMembers);
           const needsZero = [12500, 11500, 5000].includes(existingCms.zeroVisaPriceAed);
@@ -139,6 +147,7 @@ export function AdminDashboard({ user, onViewSite }: AdminDashboardProps) {
 
           if (
             isLegacyName ||
+            isLegacyWhatsapp ||
             isLegacyPhone ||
             needsReviewsSeed ||
             needsTeamSeed ||
@@ -149,6 +158,7 @@ export function AdminDashboard({ user, onViewSite }: AdminDashboardProps) {
           ) {
             batch.update(doc(db, 'cmsLanding', 'main'), {
               ...(isLegacyName ? { siteName: DEFAULT_CMS_LANDING.siteName } : {}),
+              ...(isLegacyWhatsapp ? { whatsappNumber: DEFAULT_CMS_LANDING.whatsappNumber } : {}),
               ...(isLegacyPhone ? { phoneDisplay: DEFAULT_CMS_LANDING.phoneDisplay } : {}),
               ...(needsReviewsSeed
                 ? {
@@ -328,11 +338,19 @@ export function AdminDashboard({ user, onViewSite }: AdminDashboardProps) {
         if (snap.exists()) {
           const data = snap.data() as CmsLandingConfig;
           const isLegacy = !data.siteName || data.siteName === 'Meridian Setup';
-          const isLegacyPhone = !data.phoneDisplay || data.phoneDisplay === 'WhatsApp Desk';
+          const rawWaDigits = (data.whatsappNumber || '').replace(/[^\d]/g, '');
+          const isLegacyWhatsapp =
+            !rawWaDigits || rawWaDigits === '971504829100' || rawWaDigits === '504829100';
+          const isLegacyPhone =
+            !data.phoneDisplay ||
+            data.phoneDisplay === 'WhatsApp Desk' ||
+            data.phoneDisplay.replace(/[^\d]/g, '') === '971504829100';
           setCms({
             heroHeadline: data.heroHeadline,
             heroSubheadline: data.heroSubheadline,
-            whatsappNumber: data.whatsappNumber,
+            whatsappNumber: isLegacyWhatsapp
+              ? DEFAULT_CMS_LANDING.whatsappNumber
+              : data.whatsappNumber,
             phoneDisplay: isLegacyPhone ? DEFAULT_CMS_LANDING.phoneDisplay : data.phoneDisplay,
             googleRatingScore: data.googleRatingScore,
             googleReviewCount: data.googleReviewCount,
