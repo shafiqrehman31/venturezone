@@ -37,28 +37,28 @@ function buildEmailBodyText(inq: ContactInquiry): string {
   return [
     `Dear ${inq.fullName},`,
     ``,
-    `Thank you for contacting venturezoneuae.com regarding ${inq.serviceInterest} (${inq.jurisdiction}).`,
+    `Thank you for contacting Simply Biz. Your UAE business setup inquiry regarding ${inq.serviceInterest} (${inq.jurisdiction}) has been confirmed and assigned to a dedicated Business Setup Advisor in Business Bay, Dubai.`,
     ``,
-    `Attached to this email is our Company Profile & Transparent Pricing Proposal (venturezoneuae-company-profile.pdf), covering all UAE Free Zone authorities and Dubai Mainland (DET) with itemized Authority Fees vs. Venture Zone Service Fees:`,
-    ``,
-    `- 0-Visa UAE Free Zone License: AED 5,999 (Authority/Gov AED 5,200 + Venture Zone Service AED 799)`,
-    `- 1-Visa Free Zone (All-Inclusive): AED 10,500 (Authority/Gov AED 8,750 + Venture Zone Service AED 1,750)`,
-    `- Dubai Mainland Instant Setup (DET): AED 10,999 (Authority/Gov AED 9,199 + Venture Zone Service AED 1,800)`,
-    ``,
-    `Your Submitted Request Summary:`,
-    `- Name: ${inq.fullName}`,
+    `Submission Summary:`,
+    `- Full Name: ${inq.fullName}`,
     `- Email: ${inq.email}`,
     `- WhatsApp: ${fullPhone}`,
     `- Jurisdiction: ${inq.jurisdiction}`,
-    `- Service Interest: ${inq.serviceInterest}`,
+    `- Service / Package: ${inq.serviceInterest}`,
     ...(inq.message ? [`- Notes: ${inq.message}`] : []),
     ``,
-    `A senior UAE corporate formation advisor will review your preferred activity and reach out shortly with tailored authority recommendations.`,
+    `What We Do at Simply Biz:`,
+    `01. Company Formation — Business activity, legal structure, trade name and registration.`,
+    `02. Free Zone & Mainland Licensing — Choosing the right jurisdiction and applying for your licence.`,
+    `03. Investor Residence Visas & Corporate Banking — Visa application, medical test, Emirates ID steps, and bank account application preparation.`,
     ``,
-    `Best regards,`,
-    `Venture Zone Corporate Advisory Desk`,
-    `Email: info@venturezoneuae.com`,
-    `Web: https://venturezoneuae.com`,
+    `Attached to this email is our official Simply Biz Company Profile PDF (Simply-Biz-Company-Profile.pdf).`,
+    ``,
+    `Contact Simply Biz:`,
+    `Telephone / WhatsApp: +971 52 732 9994 (https://wa.me/971527329994)`,
+    `Email: info@simply-biz.com`,
+    `Website: https://www.simply-biz.com`,
+    `Address: Regal Tower, 14th Floor, 1501, Al Mustaqbal Street, Business Bay, Dubai`,
   ].join('\n');
 }
 
@@ -127,7 +127,7 @@ export function AdminContactTab({ inquiries }: AdminContactTabProps) {
       const nextSubject =
         json?.template?.subject ||
         inq.emailSubject ||
-        `Your UAE Business Setup Proposal & Company Profile — ${inq.jurisdiction}`;
+        `Welcome to Simply Biz — Your UAE Business Setup Confirmation (${inq.jurisdiction})`;
 
       await updateDoc(doc(db, 'contactInquiries', inq.id), {
         emailStatus: nextEmailStatus,
@@ -151,7 +151,7 @@ export function AdminContactTab({ inquiries }: AdminContactTabProps) {
         type: nextEmailStatus === 'sent' ? 'success' : nextEmailStatus === 'failed' ? 'error' : 'info',
         text:
           nextEmailStatus === 'template_ready'
-            ? 'RESEND_API_KEY is not configured yet—use "Download .EML + Attached PDF" below to open and send directly from your email client.'
+            ? 'Simply Biz SMTP/Resend secrets are not configured yet—use "Download .EML + Attached PDF" below to send from info@simply-biz.com.'
             : nextNote,
       });
     } catch {
@@ -225,9 +225,9 @@ export function AdminContactTab({ inquiries }: AdminContactTabProps) {
             Contact Us Submissions &amp; Proposal Email Templates
           </h2>
           <p className="mt-1 text-xs text-slate-600">
-            Every website inquiry saves here with a pre-addressed email template and attached{' '}
-            <span className="font-mono font-semibold text-[#111827]">
-              venturezoneuae-company-profile.pdf
+            Every website inquiry saves here with a Simply Biz email template and attached{' '}
+            <span className="font-mono font-semibold text-[#00106b]">
+              Simply-Biz-Company-Profile.pdf
             </span>
             .
           </p>
@@ -291,6 +291,18 @@ export function AdminContactTab({ inquiries }: AdminContactTabProps) {
                       <div className="mt-0.5 font-mono text-[11px] text-slate-500">
                         {inq.countryCode} {inq.whatsappNumber}
                       </div>
+                      {inq.isGoogleAds || inq.gclid ? (
+                        <span
+                          title={inq.gclid ? `GCLID: ${inq.gclid}` : 'Google Ads'}
+                          className="mt-1 inline-block rounded bg-[#ff0031]/10 px-1.5 py-0.5 text-[10px] font-bold text-[#ff0031]"
+                        >
+                          Google Ads{inq.utmCampaign ? ` · ${inq.utmCampaign}` : ''}
+                        </span>
+                      ) : inq.leadChannel ? (
+                        <span className="mt-1 inline-block rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-600">
+                          {inq.leadChannel}
+                        </span>
+                      ) : null}
                     </td>
                     <td className="px-4 py-3.5 align-top">
                       <div className="font-semibold text-[#111827]">{inq.jurisdiction}</div>
@@ -381,12 +393,12 @@ export function AdminContactTab({ inquiries }: AdminContactTabProps) {
       {selectedInquiry && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#111827]/60 p-4 backdrop-blur-sm">
           <div className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
-            <div className="flex items-center justify-between border-b border-slate-200 bg-[#111827] px-6 py-4 text-white">
+            <div className="flex items-center justify-between border-b-4 border-[#f85508] bg-[#00106b] px-6 py-4 text-white">
               <div>
                 <h3 className="font-display text-base font-bold">
-                  Proposal Email Template With Attached Company Profile
+                  Simply Biz Email Template With Attached Company Profile
                 </h3>
-                <p className="text-xs text-slate-300">
+                <p className="text-xs text-slate-200">
                   Addressed directly to {selectedInquiry.fullName} ({selectedInquiry.email})
                 </p>
               </div>
@@ -416,92 +428,130 @@ export function AdminContactTab({ inquiries }: AdminContactTabProps) {
               )}
 
               {/* Email Headers */}
-              <div className="space-y-2 rounded-xl border border-slate-200 bg-[#FAFAFB] p-4">
+              <div className="space-y-2 rounded-xl border border-[#D6DDF5] bg-[#F4F6FA] p-4">
                 <div>
                   <span className="font-semibold text-slate-500">From:</span>{' '}
-                  <span className="font-mono text-[#111827]">
-                    Venture Zone UAE &lt;info@venturezoneuae.com&gt;
+                  <span className="font-mono text-[#00106b]">
+                    Simply Biz &lt;info@simply-biz.com&gt;
                   </span>
                 </div>
                 <div>
                   <span className="font-semibold text-slate-500">To:</span>{' '}
-                  <span className="font-mono font-bold text-[#008A72]">
+                  <span className="font-mono font-bold text-[#00106b]">
                     {selectedInquiry.fullName} &lt;{selectedInquiry.email}&gt;
                   </span>
                 </div>
                 <div>
                   <span className="font-semibold text-slate-500">Subject:</span>{' '}
-                  <span className="font-bold text-[#111827]">
+                  <span className="font-bold text-[#00106b]">
                     {selectedInquiry.emailSubject ||
-                      `Your UAE Business Setup Proposal & Company Profile — ${selectedInquiry.jurisdiction}`}
+                      `Welcome to Simply Biz — Your UAE Business Setup Confirmation (${selectedInquiry.jurisdiction})`}
                   </span>
                 </div>
                 <div className="pt-1">
-                  <span className="inline-flex items-center gap-1.5 rounded-lg border border-[#ff0031]/30 bg-[#FFF5F7] px-3 py-1.5 text-[11px] font-bold text-[#ff0031]">
+                  <span className="inline-flex items-center gap-1.5 rounded-lg border border-[#f85508]/35 bg-[#FFF4EE] px-3 py-1.5 text-[11px] font-bold text-[#f85508]">
                     <Paperclip className="h-3.5 w-3.5" />
-                    <span>Attachment: venturezoneuae-company-profile.pdf (Attached)</span>
+                    <span>Attachment: Simply-Biz-Company-Profile.pdf (Attached)</span>
                   </span>
                 </div>
               </div>
 
-              {/* Safe JSX Branded Email Preview */}
-              <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-                <div className="border-b-4 border-[#ff0031] bg-[#111827] px-5 py-4 text-white">
-                  <div className="font-display text-sm font-bold">venturezoneuae.com</div>
-                  <div className="text-[11px] font-bold text-[#00b294]">
-                    UAE COMPANY FORMATION PROPOSAL &amp; COMPANY PROFILE
+              {/* Safe JSX Branded Simply Biz Email Preview */}
+              <div className="overflow-hidden rounded-xl border border-[#D6DDF5] bg-white">
+                <div className="flex items-center justify-between border-b-4 border-[#f85508] bg-[#00106b] px-5 py-4 text-white">
+                  <img
+                    src="/assets/aistudio/Simply-Biz-Logo-white_ed8e5b57.png"
+                    alt="Simply Biz"
+                    className="h-10 w-auto object-contain"
+                  />
+                  <div className="text-right">
+                    <span className="inline-block rounded bg-[#f85508] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white">
+                      Inquiry Confirmed
+                    </span>
+                    <div className="mt-1 text-[11px] font-semibold text-slate-200">
+                      UAE Business Setup &amp; Corporate Services
+                    </div>
                   </div>
                 </div>
-                <div className="space-y-3 p-5 text-slate-700">
-                  <p className="font-bold text-[#111827]">Dear {selectedInquiry.fullName},</p>
+                <div className="space-y-3.5 p-5 text-slate-700">
+                  <p className="text-sm font-extrabold text-[#00106b]">
+                    Dear {selectedInquiry.fullName},
+                  </p>
                   <p className="leading-relaxed">
-                    Thank you for contacting <strong>venturezoneuae.com</strong> regarding{' '}
-                    <strong>{selectedInquiry.serviceInterest}</strong> ({selectedInquiry.jurisdiction}
-                    ). Please find attached our official{' '}
-                    <strong>Company Profile &amp; 2026 Pricing Proposal</strong> (
-                    <span className="font-mono">venturezoneuae-company-profile.pdf</span>).
+                    Thank you for choosing <strong className="text-[#00106b]">Simply Biz</strong>.
+                    We help entrepreneurs, investors, and businesses set up in Dubai and across the
+                    UAE—guiding you from choosing a business structure through to your licence, visa,
+                    and corporate bank account application.
                   </p>
 
-                  <div className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-[#FAFAFB]">
-                    <div className="flex items-center justify-between px-4 py-2.5">
-                      <div>
-                        <div>0-Visa UAE Free Zone License</div>
-                        <div className="text-[10px] text-slate-500">
-                          Gov ~AED 5,200 + Service AED 799
-                        </div>
-                      </div>
-                      <span className="font-mono font-bold text-[#ff0031]">AED 5,999</span>
+                  <div className="rounded-lg border border-[#D6DDF5] border-l-4 border-l-[#f85508] bg-[#F8FAFC] p-3.5 text-[#0F172A]">
+                    <div className="mb-1.5 text-[11px] font-extrabold uppercase tracking-wider text-[#00106b]">
+                      Your Submitted Request
                     </div>
-                    <div className="flex items-center justify-between px-4 py-2.5">
-                      <div>
-                        <div>1-Visa Free Zone (All-Inclusive)</div>
-                        <div className="text-[10px] text-slate-500">
-                          Gov ~AED 8,750 + Service AED 1,750
-                        </div>
-                      </div>
-                      <span className="font-mono font-bold text-[#ff0031]">AED 10,500</span>
-                    </div>
-                    <div className="flex items-center justify-between px-4 py-2.5">
-                      <div>
-                        <div>Dubai Mainland Instant Setup (DET)</div>
-                        <div className="text-[10px] text-slate-500">
-                          Gov ~AED 9,199 + Service AED 1,800
-                        </div>
-                      </div>
-                      <span className="font-mono font-bold text-[#ff0031]">AED 10,999</span>
-                    </div>
-                  </div>
-
-                  <div className="rounded-lg border-l-4 border-[#00b294] bg-[#00b294]/[0.06] p-3 text-[#111827]">
-                    <div className="font-bold">Submitted Request Summary</div>
                     <div>Email: {selectedInquiry.email}</div>
                     <div>
                       WhatsApp: {selectedInquiry.countryCode} {selectedInquiry.whatsappNumber}
                     </div>
                     <div>Jurisdiction: {selectedInquiry.jurisdiction}</div>
-                    <div>Service: {selectedInquiry.serviceInterest}</div>
+                    <div className="font-semibold text-[#00106b]">
+                      Service: {selectedInquiry.serviceInterest}
+                    </div>
                     {selectedInquiry.message && <div>Notes: {selectedInquiry.message}</div>}
                   </div>
+
+                  <div className="rounded-lg border border-[#FDD6C4] bg-[#FFF4EE] px-3.5 py-2.5 text-[#7C2D12]">
+                    <strong className="text-[#00106b]">Attached Company Profile:</strong>{' '}
+                    <span className="font-mono font-bold text-[#f85508]">
+                      Simply-Biz-Company-Profile.pdf
+                    </span>{' '}
+                    — Company Formation, Free Zone &amp; Mainland Licensing, Investor Visas &amp;
+                    Corporate Banking Advisory.
+                  </div>
+
+                  <div className="space-y-2 rounded-lg border border-[#D6DDF5] bg-white p-3.5">
+                    <div className="border-b-2 border-[#f85508] pb-1.5 text-[11px] font-extrabold text-[#00106b]">
+                      What Happens Next with Simply Biz
+                    </div>
+                    <div className="flex items-start gap-2.5">
+                      <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded bg-[#00106b] text-[10px] font-bold text-white">
+                        01
+                      </span>
+                      <span>
+                        <strong className="text-[#00106b]">Clear Guidance &amp; Structure Fit</strong>{' '}
+                        — One dedicated advisor contacts you on WhatsApp (+971 52 732 9994).
+                      </span>
+                    </div>
+                    <div className="flex items-start gap-2.5">
+                      <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded bg-[#00106b] text-[10px] font-bold text-white">
+                        02
+                      </span>
+                      <span>
+                        <strong className="text-[#00106b]">Trade Licence &amp; Registration</strong>{' '}
+                        — Trade name reservation, structure setup, and regular updates.
+                      </span>
+                    </div>
+                    <div className="flex items-start gap-2.5">
+                      <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded bg-[#f85508] text-[10px] font-bold text-white">
+                        03
+                      </span>
+                      <span>
+                        <strong className="text-[#00106b]">Investor Visas &amp; Corporate Banking</strong>{' '}
+                        — Visa steps, Emirates ID, and bank account preparation.
+                      </span>
+                    </div>
+                  </div>
+                </div>
+                <div className="border-t border-[#D6DDF5] bg-[#F4F6FA] px-5 py-3 text-[11px] text-slate-600">
+                  <div className="font-extrabold text-[#00106b]">
+                    Simply Biz — UAE Business Setup &amp; Corporate Services
+                  </div>
+                  <div>
+                    WhatsApp: +971 52 732 9994 · Email: info@simply-biz.com · Web: www.simply-biz.com
+                  </div>
+                  <div>Regal Tower, 14th Floor, 1501, Al Mustaqbal Street, Business Bay, Dubai</div>
+                </div>
+                <div className="bg-[#f85508] px-5 py-2.5 text-white">
+                  <div className="text-xs font-extrabold">Let&rsquo;s Set Up Your Business in the UAE</div>
                 </div>
               </div>
             </div>
@@ -512,7 +562,7 @@ export function AdminContactTab({ inquiries }: AdminContactTabProps) {
                   type="button"
                   disabled={sendingEmailId === selectedInquiry.id}
                   onClick={() => handleSendProposalEmail(selectedInquiry)}
-                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[#ff0031] px-4 text-xs font-bold text-white hover:bg-[#D90029] disabled:opacity-60"
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[#f85508] px-4 text-xs font-bold text-white hover:bg-[#D94804] disabled:opacity-60"
                 >
                   {sendingEmailId === selectedInquiry.id ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -526,7 +576,7 @@ export function AdminContactTab({ inquiries }: AdminContactTabProps) {
                   type="button"
                   disabled={downloadingEmlId === selectedInquiry.id}
                   onClick={() => handleDownloadEml(selectedInquiry)}
-                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[#00b294] px-4 text-xs font-bold text-white hover:bg-[#00967C] disabled:opacity-60"
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[#00106b] px-4 text-xs font-bold text-white hover:bg-[#001999] disabled:opacity-60"
                 >
                   {downloadingEmlId === selectedInquiry.id ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -539,7 +589,7 @@ export function AdminContactTab({ inquiries }: AdminContactTabProps) {
                 <button
                   type="button"
                   onClick={() => handleCopyEmailBody(selectedInquiry)}
-                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-[#111827] hover:border-[#00b294]"
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-[#00106b] hover:border-[#f85508]"
                 >
                   {copiedId === selectedInquiry.id ? (
                     <>

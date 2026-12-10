@@ -97,11 +97,11 @@ export function ContactPage({ cms, onStartQuote, onLeadSubmitted }: ContactPageP
     const attributionFields = buildFirestoreAttributionFields(attribution);
 
     let emailStatus: ContactEmailStatus = 'template_ready';
-    let emailSubject = `Your UAE Business Setup Proposal & Company Profile — ${jurisdiction}`;
+    let emailSubject = `Welcome to Simply Biz — Your UAE Business Setup Confirmation (${jurisdiction})`;
     let emailNote = 'Inquiry logged and sent to our advisory desk (info@simply-biz.com).';
     let emailProvider: string | undefined;
     let templateBody = '';
-    let attachmentName = 'venturezoneuae-company-profile.pdf';
+    let attachmentName = 'Simply-Biz-Company-Profile.pdf';
     let fullTemplate: LeadEmailTemplateSummary | undefined;
 
     try {
