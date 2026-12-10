@@ -1120,8 +1120,8 @@ function getEmailTransportConfig() {
     cleanEnvValue(process.env.ADMIN_LEAD_EMAIL) ||
     cleanEnvValue(process.env.SMTP_ADMIN_TO) ||
     'info@simply-biz.com';
-  const customerWelcomeEmailEnabled =
-    cleanEnvValue(process.env.ENABLE_CUSTOMER_WELCOME_EMAIL).toLowerCase() === 'true';
+  const welcomeEnv = cleanEnvValue(process.env.ENABLE_CUSTOMER_WELCOME_EMAIL).toLowerCase();
+  const customerWelcomeEmailEnabled = welcomeEnv !== 'false';
   const simplyBizWebhookUrl = cleanEnvValue(process.env.SIMPLY_BIZ_EMAIL_WEBHOOK_URL);
   const simplyBizWebhookSecret = cleanEnvValue(process.env.SIMPLY_BIZ_WEBHOOK_SECRET);
 
@@ -1148,7 +1148,8 @@ function buildAdminLeadEmail(
     gclid?: string;
     utmCampaign?: string;
   },
-  adminToEmail: string
+  adminToEmail: string,
+  customerWelcomeEmailEnabled = true
 ) {
   const safeName = stripHeaderLineBreaks(input.fullName).slice(0, 120);
   const safeEmail = stripHeaderLineBreaks(input.email).slice(0, 200);
@@ -1284,8 +1285,12 @@ function buildAdminLeadEmail(
               : ''
           }
         </table>
-        <div style="margin-top:14px;padding:10px 12px;border-radius:8px;background:#FFFBEB;border:1px solid #FDE68A;color:#92400E;font-size:12px;line-height:1.5;">
-          Automated welcome email to the visitor is disabled on venturezoneuae.com. Reply directly from <strong>info@simply-biz.com</strong> to contact this lead.
+        <div style="margin-top:14px;padding:10px 12px;border-radius:8px;background:${customerWelcomeEmailEnabled ? '#ECFDF5' : '#FFFBEB'};border:1px solid ${customerWelcomeEmailEnabled ? '#A7F3D0' : '#FDE68A'};color:${customerWelcomeEmailEnabled ? '#065F46' : '#92400E'};font-size:12px;line-height:1.5;">
+          ${
+            customerWelcomeEmailEnabled
+              ? `Automated welcome email &amp; Company Profile PDF were dispatched to <strong>${escapeHtml(safeEmail)}</strong>. Reply from <strong>info@simply-biz.com</strong> to follow up.`
+              : `Automated welcome email to the visitor is disabled. Reply directly from <strong>info@simply-biz.com</strong> to contact this lead.`
+          }
         </div>
         <div style="margin-top:18px;text-align:center;">
           ${
@@ -1717,6 +1722,14 @@ async function dispatchConfirmationEmail(
           customerWelcomeEmailEnabled,
           customerEmail: template.toEmail,
           customerName: template.recipientName,
+          ...(customerWelcomeEmailEnabled
+            ? {
+                customerSubject: template.subject,
+                customerText: template.text,
+                customerHtml: template.html,
+                attachmentName: template.attachmentName,
+              }
+            : {}),
         }),
       });
       if (!webhookRes.ok) {
@@ -1730,7 +1743,9 @@ async function dispatchConfirmationEmail(
       }
       return {
         emailStatus: 'sent',
-        emailNote: `Lead notification dispatched via Simply Biz (${adminAlert.toEmail}). Automated visitor welcome email is disabled.`,
+        emailNote: customerWelcomeEmailEnabled
+          ? `Lead notification sent to ${adminAlert.toEmail} and welcome email dispatched to ${template.toEmail} via Simply Biz.`
+          : `Lead notification dispatched via Simply Biz (${adminAlert.toEmail}). Automated visitor welcome email is disabled.`,
         provider: 'simply-biz',
         adminNotified: true,
       };
@@ -1830,7 +1845,9 @@ async function dispatchConfirmationEmail(
         emailStatus: 'sent',
         emailNote: customerSent
           ? `Lead notification sent to ${adminAlert.toEmail} and welcome email sent to ${template.toEmail}.`
-          : `Lead notification sent to ${adminAlert.toEmail} via Simply Biz (${extractEnvelopeAddress(resendFrom)}). Automated visitor welcome email is disabled.`,
+          : customerWelcomeEmailEnabled
+            ? `Lead notification sent to ${adminAlert.toEmail} via Simply Biz (${extractEnvelopeAddress(resendFrom)}), but welcome email to ${template.toEmail} was not accepted.`
+            : `Lead notification sent to ${adminAlert.toEmail} via Simply Biz (${extractEnvelopeAddress(resendFrom)}). Automated visitor welcome email is disabled.`,
         provider: 'resend',
         adminNotified: true,
       };
@@ -1940,8 +1957,9 @@ async function dispatchConfirmationEmail(
 
   return {
     emailStatus: 'template_ready',
-    emailNote:
-      `Lead logged for ${adminLeadEmail}. Automated visitor welcome email is disabled — configure Simply Biz SMTP (SMTP_HOST, SMTP_USER=info@simply-biz.com, SMTP_PASS) or RESEND_API_KEY for live email dispatch.`,
+    emailNote: customerWelcomeEmailEnabled
+      ? `Lead logged for ${adminLeadEmail} and welcome email template ready for ${template.toEmail}. Configure Simply Biz SMTP (SMTP_HOST, SMTP_USER=info@simply-biz.com, SMTP_PASS) or RESEND_API_KEY in Secrets to send live emails.`
+      : `Lead logged for ${adminLeadEmail}. Automated visitor welcome email is disabled — configure Simply Biz SMTP (SMTP_HOST, SMTP_USER=info@simply-biz.com, SMTP_PASS) or RESEND_API_KEY for live email dispatch.`,
     provider: 'preview',
     adminNotified: false,
   };
@@ -2055,7 +2073,8 @@ async function handleLeadEmailSubmission(req: express.Request, res: express.Resp
       gclid: typeof body?.gclid === 'string' ? body.gclid : undefined,
       utmCampaign: typeof body?.utmCampaign === 'string' ? body.utmCampaign : undefined,
     },
-    emailCfg.adminLeadEmail
+    emailCfg.adminLeadEmail,
+    emailCfg.customerWelcomeEmailEnabled
   );
 
   const pdfBuffer = resolveCompanyProfilePdfBuffer();
