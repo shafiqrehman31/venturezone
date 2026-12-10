@@ -33,14 +33,14 @@ export function ThankYouPage({
 
   const whatsappText = encodeURIComponent(
     data
-      ? `Hi ${brandName}, my submission is confirmed (Ref: ${data.leadRef}) — ${data.jurisdiction}${
+      ? `Hi Simply Biz, my submission is confirmed (Ref: ${data.leadRef}) — ${data.jurisdiction}${
           data.packageName ? `, ${data.packageName}` : ''
         }${
           data.estimatedTotalAed > 0
             ? `, AED ${data.estimatedTotalAed.toLocaleString()}`
             : ''
         }. Please share next steps.`
-      : `Hi ${brandName}, I just submitted my UAE setup inquiry and would like to speak with an advisor.`
+      : 'Hi Simply Biz, I just submitted my UAE setup inquiry and would like to speak with an advisor.'
   );
 
   async function handleCopyRef() {

@@ -33,7 +33,7 @@ export function SiteHeader({
   const telHref = `tel:${cleanPhoneLabel.replace(/[^+\d]/g, '') || '+971527329994'}`;
   const cleanWaDigits = (whatsappNumber || '971527329994').replace(/\D/g, '') || '971527329994';
   const waHref = `https://wa.me/${cleanWaDigits}?text=${encodeURIComponent(
-    'Hello Venture Zone UAE, I would like information on Dubai company formation.'
+    'Hello Simply Biz, I would like information on Dubai company formation.'
   )}`;
 
   function handleNavClick(slug: string) {

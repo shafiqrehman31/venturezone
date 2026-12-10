@@ -217,7 +217,9 @@ export function LegalPageView({
               <br />
               Support:{' '}
               <a
-                href={`https://wa.me/${cms.whatsappNumber.replace(/[^\d]/g, '')}`}
+                href={`https://wa.me/${cms.whatsappNumber.replace(/[^\d]/g, '')}?text=${encodeURIComponent(
+                  'Hello Simply Biz, I have a compliance inquiry.'
+                )}`}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="font-semibold text-[#008A72] hover:underline"

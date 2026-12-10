@@ -1,4 +1,6 @@
-import { ArrowUpRight, MessageCircle } from 'lucide-react';
+import { useState } from 'react';
+import { ArrowUpRight, FileDown, Loader2, MessageCircle } from 'lucide-react';
+import { downloadProposalBooklet } from '../lib/downloadBooklet';
 import type { CmsLandingConfig, NavMenuItem } from '../types/domain';
 import { LEGAL_PAGE_LINKS } from './LegalPages';
 
@@ -15,6 +17,7 @@ export function SiteFooter({
   onNavigate,
   onNavigateSection,
 }: SiteFooterProps) {
+  const [downloadingBooklet, setDownloadingBooklet] = useState(false);
   const rawSite = cms.siteName?.trim();
   const brandName = !rawSite || rawSite === 'Meridian Setup' ? 'venturezoneuae.com' : rawSite;
   const cleanWaDigits = cms.whatsappNumber.replace(/[^\d]/g, '');
@@ -30,6 +33,16 @@ export function SiteFooter({
     window.setTimeout(() => {
       document.getElementById(anchorId)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }, 80);
+  }
+
+  async function handleBookletDownload() {
+    if (downloadingBooklet) return;
+    setDownloadingBooklet(true);
+    try {
+      await downloadProposalBooklet();
+    } finally {
+      setDownloadingBooklet(false);
+    }
   }
 
   const configuredSocialLinks = [
@@ -243,7 +256,7 @@ export function SiteFooter({
               <div className="mt-4 space-y-2.5">
                 <a
                   href={`https://wa.me/${cleanWaDigits}?text=${encodeURIComponent(
-                    `Hello ${brandName}, I would like to speak with a Dubai formation advisor.`
+                    'Hello Simply Biz, I would like to speak with a Dubai formation advisor.'
                   )}`}
                   target="_blank"
                   rel="noopener noreferrer"
@@ -253,6 +266,20 @@ export function SiteFooter({
                   <span>Chat on WhatsApp</span>
                   <ArrowUpRight className="h-3.5 w-3.5" />
                 </a>
+
+                <button
+                  type="button"
+                  disabled={downloadingBooklet}
+                  onClick={handleBookletDownload}
+                  className="flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/5 px-3.5 text-xs font-semibold text-white transition-colors hover:border-[#ff0031]/50 hover:bg-white/10 disabled:opacity-60"
+                >
+                  {downloadingBooklet ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-[#ff0031]" />
+                  ) : (
+                    <FileDown className="h-3.5 w-3.5 text-[#ff0031]" />
+                  )}
+                  <span>{downloadingBooklet ? 'Preparing PDF...' : 'Download Process Details'}</span>
+                </button>
               </div>
             </div>
           </div>

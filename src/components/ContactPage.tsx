@@ -334,7 +334,7 @@ export function ContactPage({ cms, onStartQuote, onLeadSubmitted }: ContactPageP
             <div className="mt-6 space-y-2.5 border-t border-slate-200/80 pt-6">
               <a
                 href={`https://wa.me/${cleanWaDigits}?text=${encodeURIComponent(
-                  `Hello ${brandName}, I would like to discuss UAE company formation starting at AED ${cms.zeroVisaPriceAed.toLocaleString()}.`
+                  `Hello Simply Biz, I would like to discuss UAE company formation starting at AED ${cms.zeroVisaPriceAed.toLocaleString()}.`
                 )}`}
                 target="_blank"
                 rel="noopener noreferrer"

@@ -345,10 +345,8 @@ export function CostCalculatorCard({
     }
   }
 
-  const rawSite = cms.siteName?.trim();
-  const brandName = !rawSite || rawSite === 'Meridian Setup' ? 'venturezoneuae.com' : rawSite;
   const whatsappMessage = encodeURIComponent(
-    `Hi ${brandName}, I just calculated my Dubai setup quote (Ref: ${
+    `Hi Simply Biz, I just calculated my Dubai setup quote (Ref: ${
       unlockedTrackingCode || 'NEW'
     }) — ${jurisdiction}, ${visaCount} visa(s), ${businessActivity}, Total: AED ${breakdown.totalAed.toLocaleString()}. Please share next steps.`
   );
