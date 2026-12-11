@@ -458,11 +458,11 @@ export function AdminContactTab({ inquiries }: AdminContactTabProps) {
 
               {/* Safe JSX Branded Simply Biz Email Preview */}
               <div className="overflow-hidden rounded-xl border border-[#D6DDF5] bg-white">
-                <div className="flex items-center justify-between border-b-4 border-[#f85508] bg-[#00106b] px-5 py-4 text-white">
+                <div className="flex items-center justify-between border-b-4 border-[#f85508] bg-[#00106b] px-5 py-3.5 text-white">
                   <img
-                    src="/assets/aistudio/Simply-Biz-Logo-white_ed8e5b57.png"
+                    src="/api/email/simply-biz-logo.png"
                     alt="Simply Biz"
-                    className="h-10 w-auto object-contain"
+                    className="h-14 w-auto object-contain"
                   />
                   <div className="text-right">
                     <span className="inline-block rounded bg-[#f85508] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white">
