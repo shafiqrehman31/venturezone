@@ -117,12 +117,19 @@ export function CostCalculatorCard({
     let pipedriveDealId: string | undefined;
     let pipedrivePersonId: string | undefined;
     let pipedriveError: string | undefined;
+    let customCrmStatus: string | undefined;
+    let customCrmNote: string | undefined;
+
+    const landingUrl = typeof window !== 'undefined' ? window.location.href : undefined;
+    const referrer = typeof document !== 'undefined' ? document.referrer || 'Direct' : 'Direct';
 
     try {
       const syncRes = await fetch('/api/pipedrive/sync', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          formName: 'cost_calculator',
+          leadRef: trackingCode,
           trackingCode,
           fullName: trimmedName,
           countryCode,
@@ -135,6 +142,8 @@ export function CostCalculatorCard({
           packageName: breakdown.packageName,
           estimatedTotalAed: breakdown.totalAed,
           source: sourceLabel,
+          landingUrl,
+          referrer,
           ...attributionFields,
         }),
       });
@@ -142,10 +151,16 @@ export function CostCalculatorCard({
         syncStatus?: 'synced' | 'pending_config' | 'failed';
         pipedriveDealId?: string;
         pipedrivePersonId?: string;
+        crmStatus?: string;
+        crmNote?: string;
         error?: string;
         message?: string;
       }>(syncRes);
       const syncJson = parsedSync.data;
+      if (syncJson?.crmStatus) {
+        customCrmStatus = syncJson.crmStatus;
+        customCrmNote = syncJson.crmNote;
+      }
       if (syncJson?.syncStatus) {
         pipedriveSyncStatus = syncJson.syncStatus;
         pipedriveDealId = syncJson.pipedriveDealId;
@@ -153,6 +168,8 @@ export function CostCalculatorCard({
         pipedriveError = syncJson.error;
         if (syncJson.syncStatus === 'synced') {
           setPipedriveNote(`CRM Deal #${syncJson.pipedriveDealId} created`);
+        } else if (syncJson.crmStatus === 'synced') {
+          setPipedriveNote(syncJson.crmNote || 'Synced to Simply Biz CRM');
         } else if (syncJson.syncStatus === 'pending_config') {
           setPipedriveNote('Quote saved & queued for advisor callback');
         }
@@ -221,128 +238,132 @@ export function CostCalculatorCard({
     let localPipedriveNote = 'Saved to your formation tracker';
     if (pipedriveSyncStatus === 'synced' && pipedriveDealId) {
       localPipedriveNote = `CRM Deal #${pipedriveDealId} created`;
+    } else if (customCrmStatus === 'synced') {
+      localPipedriveNote = customCrmNote || 'Synced to Simply Biz CRM';
     } else if (pipedriveSyncStatus === 'pending_config') {
       localPipedriveNote = 'Quote saved & queued for advisor callback';
     }
 
+    let emailStatus: ContactEmailStatus = 'template_ready';
+    let emailNote = 'Your quote request has been logged with our advisory desk (info@simply-biz.com).';
+    let emailProvider: string | undefined;
+    let emailTemplate: LeadEmailTemplateSummary | undefined;
+
     try {
-      await batch.commit();
-
-      let emailStatus: ContactEmailStatus = 'template_ready';
-      let emailNote = 'Your quote request has been logged with our advisory desk (info@simply-biz.com).';
-      let emailProvider: string | undefined;
-      let emailTemplate: LeadEmailTemplateSummary | undefined;
-
-      try {
-        const emailRes = await fetch('/api/leads/send-confirmation-email', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            formName: 'cost_calculator',
-            leadRef: trackingCode,
-            trackingCode,
-            fullName: trimmedName,
-            email: trimmedEmail,
-            countryCode,
-            whatsappNumber: cleanedPhone,
-            jurisdiction,
-            authority: breakdown.authority,
-            businessActivity,
-            visaCount,
-            packageName: breakdown.packageName,
-            estimatedTotalAed: breakdown.totalAed,
-            breakdown,
-            zeroVisaPriceAed: cms.zeroVisaPriceAed,
-            oneVisaPriceAed: cms.oneVisaPriceAed,
-            mainlandPriceAed: cms.mainlandPriceAed,
-            ...attributionFields,
-          }),
-        });
-        const parsedEmail = await safeReadJson<{
-          emailStatus?: ContactEmailStatus;
-          emailNote?: string;
-          provider?: string;
-          template?: LeadEmailTemplateSummary;
-        }>(emailRes);
-        if (parsedEmail.isHtml) {
-          emailStatus = 'failed';
-          emailNote =
-            'Email API returned HTML instead of JSON. Ensure GoDaddy is running the Node.js server (npm start) rather than static files only.';
-        } else {
-          if (parsedEmail.data?.emailStatus) {
-            emailStatus = parsedEmail.data.emailStatus;
-          } else if (!parsedEmail.ok) {
-            emailStatus = 'failed';
-          }
-          if (parsedEmail.data?.emailNote) {
-            emailNote = parsedEmail.data.emailNote;
-          } else if (parsedEmail.errorMessage) {
-            emailNote = parsedEmail.errorMessage;
-          }
-          if (parsedEmail.data?.provider) {
-            emailProvider = parsedEmail.data.provider;
-          }
-          if (parsedEmail.data?.template) {
-            emailTemplate = parsedEmail.data.template;
-          }
-        }
-      } catch {
-        emailStatus = 'failed';
-        emailNote = 'Unable to reach /api/leads/send-confirmation-email on the server.';
-        notifyBackendKeyEvent({
+      const emailRes = await fetch('/api/leads/send-confirmation-email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
           formName: 'cost_calculator',
           leadRef: trackingCode,
+          trackingCode,
+          fullName: trimmedName,
+          email: trimmedEmail,
+          countryCode,
+          whatsappNumber: cleanedPhone,
           jurisdiction,
+          authority: breakdown.authority,
+          businessActivity,
+          visaCount,
           packageName: breakdown.packageName,
-          estimatedValueAed: breakdown.totalAed,
-          attribution,
-        });
+          estimatedTotalAed: breakdown.totalAed,
+          breakdown,
+          zeroVisaPriceAed: cms.zeroVisaPriceAed,
+          oneVisaPriceAed: cms.oneVisaPriceAed,
+          mainlandPriceAed: cms.mainlandPriceAed,
+          landingUrl,
+          referrer,
+          ...attributionFields,
+        }),
+      });
+      const parsedEmail = await safeReadJson<{
+        emailStatus?: ContactEmailStatus;
+        emailNote?: string;
+        provider?: string;
+        crmStatus?: string;
+        crmNote?: string;
+        template?: LeadEmailTemplateSummary;
+      }>(emailRes);
+      if (parsedEmail.isHtml) {
+        emailStatus = 'failed';
+        emailNote =
+          'Email API returned HTML instead of JSON. Ensure GoDaddy is running the Node.js server (npm start) rather than static files only.';
+      } else {
+        if (parsedEmail.data?.emailStatus) {
+          emailStatus = parsedEmail.data.emailStatus;
+        } else if (!parsedEmail.ok) {
+          emailStatus = 'failed';
+        }
+        if (parsedEmail.data?.emailNote) {
+          emailNote = parsedEmail.data.emailNote;
+        } else if (parsedEmail.errorMessage) {
+          emailNote = parsedEmail.errorMessage;
+        }
+        if (parsedEmail.data?.provider) {
+          emailProvider = parsedEmail.data.provider;
+        }
+        if (parsedEmail.data?.crmStatus === 'synced' && parsedEmail.data?.crmNote) {
+          localPipedriveNote = parsedEmail.data.crmNote;
+        }
+        if (parsedEmail.data?.template) {
+          emailTemplate = parsedEmail.data.template;
+        }
       }
-
-      pushFormSubmissionToDataLayer({
+    } catch {
+      emailStatus = 'failed';
+      emailNote = 'Unable to reach /api/leads/send-confirmation-email on the server.';
+      notifyBackendKeyEvent({
         formName: 'cost_calculator',
-        formLabel: 'Instant Setup Cost Calculator',
         leadRef: trackingCode,
         jurisdiction,
         packageName: breakdown.packageName,
-        valueAed: breakdown.totalAed,
+        estimatedValueAed: breakdown.totalAed,
         attribution,
       });
-
-      setUnlockedTrackingCode(trackingCode);
-      onQuoteCreated?.(trackingCode);
-      onLeadSubmitted?.({
-        formName: 'cost_calculator',
-        formTitle: 'Instant UAE Setup Quote',
-        leadRef: trackingCode,
-        trackingCode,
-        fullName: trimmedName,
-        email: trimmedEmail,
-        countryCode,
-        whatsappNumber: cleanedPhone,
-        jurisdiction,
-        authority: breakdown.authority,
-        businessActivity,
-        visaCount,
-        packageName: breakdown.packageName,
-        estimatedTotalAed: breakdown.totalAed,
-        breakdown,
-        pipedriveNote: localPipedriveNote,
-        emailStatus,
-        emailNote,
-        emailProvider,
-        emailTemplate,
-        submittedAt: new Date().toISOString(),
-      });
-    } catch (err) {
-      try {
-        handleFirestoreError(err, OperationType.WRITE, `orders/${orderId}`);
-      } catch {
-        setErrorMsg('Unable to lock your quote right now. Please try again or tap WhatsApp.');
-      }
-    } finally {
-      setSubmitting(false);
     }
+
+    try {
+      await batch.commit();
+    } catch (err) {
+      console.warn('Calculator Firestore persistence warning:', err);
+    }
+
+    pushFormSubmissionToDataLayer({
+      formName: 'cost_calculator',
+      formLabel: 'Instant Setup Cost Calculator',
+      leadRef: trackingCode,
+      jurisdiction,
+      packageName: breakdown.packageName,
+      valueAed: breakdown.totalAed,
+      attribution,
+    });
+
+    setUnlockedTrackingCode(trackingCode);
+    onQuoteCreated?.(trackingCode);
+    onLeadSubmitted?.({
+      formName: 'cost_calculator',
+      formTitle: 'Instant UAE Setup Quote',
+      leadRef: trackingCode,
+      trackingCode,
+      fullName: trimmedName,
+      email: trimmedEmail,
+      countryCode,
+      whatsappNumber: cleanedPhone,
+      jurisdiction,
+      authority: breakdown.authority,
+      businessActivity,
+      visaCount,
+      packageName: breakdown.packageName,
+      estimatedTotalAed: breakdown.totalAed,
+      breakdown,
+      pipedriveNote: localPipedriveNote,
+      emailStatus,
+      emailNote,
+      emailProvider,
+      emailTemplate,
+      submittedAt: new Date().toISOString(),
+    });
+    setSubmitting(false);
   }
 
   const whatsappMessage = encodeURIComponent(

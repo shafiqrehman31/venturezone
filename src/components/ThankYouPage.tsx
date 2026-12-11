@@ -128,6 +128,14 @@ export function ThankYouPage({
               <span className="font-mono font-semibold text-[#111827]">{data.email}</span> and
               will reach out shortly.
             </p>
+            <div className="mt-4 rounded-xl border border-[#00b294]/30 bg-[#00b294]/[0.07] px-4 py-3 text-xs leading-relaxed text-slate-700">
+              <div className="font-bold text-[#008A72]">
+                {data.emailStatus === 'sent'
+                  ? 'Welcome Email & Simply Biz Company Profile PDF Dispatched'
+                  : 'Welcome Confirmation Logged (info@simply-biz.com)'}
+              </div>
+              <p className="mt-0.5">{data.emailNote}</p>
+            </div>
           </div>
 
           <div className="shrink-0 rounded-2xl border border-slate-200 bg-[#111827] p-5 text-white shadow-lg lg:min-w-[270px]">

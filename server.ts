@@ -7,6 +7,12 @@ import tls from 'node:tls';
 import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
 import { GoogleGenAI, ThinkingLevel } from '@google/genai';
+import {
+  DEFAULT_CUSTOM_CRM_WEBHOOK_URL,
+  buildCustomCrmPayload,
+  createLeadDeduper,
+  type CustomCrmLeadInput,
+} from './src/lib/customCrm.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -224,18 +230,149 @@ app.get('/api/email/simply-biz-logo.png', (_req, res) => {
   res.status(200).end(headerLogoBuffer);
 });
 
+const customCrmDeduper = createLeadDeduper(30_000);
+
+function getCustomCrmConfig() {
+  const url =
+    cleanEnvValue(process.env.CUSTOM_CRM_WEBHOOK_URL) || DEFAULT_CUSTOM_CRM_WEBHOOK_URL;
+  const secret =
+    cleanEnvValue(process.env.CUSTOM_CRM_WEBHOOK_SECRET) ||
+    cleanEnvValue(process.env.CRM_WEBHOOK_SECRET) ||
+    cleanEnvValue(process.env.LEADS_CRM_WEBHOOK_SECRET);
+  return { url, secret };
+}
+
+async function dispatchLeadToCustomCrm(input: CustomCrmLeadInput): Promise<{
+  crmStatus: 'synced' | 'pending_config' | 'failed' | 'deduped';
+  crmLeadId?: string;
+  crmNote: string;
+}> {
+  const { url, secret } = getCustomCrmConfig();
+  if (!url) {
+    return {
+      crmStatus: 'pending_config',
+      crmNote: 'CUSTOM_CRM_WEBHOOK_URL is not configured.',
+    };
+  }
+  if (!secret) {
+    return {
+      crmStatus: 'pending_config',
+      crmNote:
+        'Configure CUSTOM_CRM_WEBHOOK_SECRET in .env to push leads to https://leadscrm-one.vercel.app/.',
+    };
+  }
+  if (customCrmDeduper.shouldSkipAndMark(input)) {
+    return {
+      crmStatus: 'deduped',
+      crmNote: 'Lead already synced to Custom CRM for this submission.',
+    };
+  }
+
+  const crmPayload = buildCustomCrmPayload(input);
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    const crmRes = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CRM-Webhook-Secret': secret,
+        Authorization: `Bearer ${secret}`,
+      },
+      body: JSON.stringify(crmPayload),
+      signal: controller.signal,
+    }).finally(() => clearTimeout(timer));
+
+    const rawText = await crmRes.text().catch(() => '');
+    let parsedJson: Record<string, unknown> | null = null;
+    try {
+      parsedJson = rawText ? (JSON.parse(rawText) as Record<string, unknown>) : null;
+    } catch {
+      parsedJson = null;
+    }
+
+    if (!crmRes.ok) {
+      const errMsg =
+        (typeof parsedJson?.error === 'string' && parsedJson.error) ||
+        rawText ||
+        `Custom CRM webhook returned ${crmRes.status}`;
+      console.warn(
+        JSON.stringify({
+          type: 'CUSTOM_CRM_SYNC_ERROR',
+          status: crmRes.status,
+          formName: crmPayload.formName,
+          leadRef: crmPayload.leadRef || null,
+          error: errMsg.slice(0, 200),
+        })
+      );
+      return {
+        crmStatus: 'failed',
+        crmNote: errMsg.slice(0, 200),
+      };
+    }
+
+    const crmLeadId =
+      (typeof parsedJson?.leadId === 'string' && parsedJson.leadId) ||
+      (typeof parsedJson?.id === 'string' && parsedJson.id) ||
+      undefined;
+
+    console.info(
+      JSON.stringify({
+        type: 'CUSTOM_CRM_SYNC',
+        status: 'synced',
+        formName: crmPayload.formName,
+        leadRef: crmPayload.leadRef || null,
+        crmLeadId: crmLeadId || null,
+        landingUrl: crmPayload.landingUrl,
+      })
+    );
+
+    return {
+      crmStatus: 'synced',
+      crmLeadId,
+      crmNote: crmLeadId
+        ? `Lead synced to Custom CRM (#${crmLeadId})`
+        : 'Lead synced to Custom CRM',
+    };
+  } catch (err) {
+    const errMsg = err instanceof Error ? err.message : 'Unable to reach Custom CRM webhook';
+    console.warn(
+      JSON.stringify({
+        type: 'CUSTOM_CRM_SYNC_ERROR',
+        formName: crmPayload.formName,
+        leadRef: crmPayload.leadRef || null,
+        error: errMsg.slice(0, 200),
+      })
+    );
+    return {
+      crmStatus: 'failed',
+      crmNote: errMsg.slice(0, 200),
+    };
+  }
+}
+
 app.get('/api/pipedrive/status', (_req, res) => {
   const token = process.env.PIPEDRIVE_API_TOKEN?.trim();
   const domain = process.env.PIPEDRIVE_COMPANY_DOMAIN?.trim() || 'api';
+  const crm = getCustomCrmConfig();
   res.json({
     configured: Boolean(token && token.length > 5),
     domain,
     endpoint: `https://${domain}.pipedrive.com/api/v1`,
+    customCrmConfigured: Boolean(crm.url && crm.secret),
+    customCrmUrl: crm.url,
   });
 });
 
 app.post('/api/pipedrive/sync', async (req, res) => {
-  const payload = req.body as Partial<PipedriveSyncPayload>;
+  const payload = req.body as Partial<PipedriveSyncPayload> & {
+    formName?: string;
+    leadRef?: string;
+    serviceInterest?: string;
+    message?: string;
+    landingUrl?: string;
+    referrer?: string;
+  };
 
   if (
     !payload ||
@@ -250,13 +387,54 @@ app.post('/api/pipedrive/sync', async (req, res) => {
     return;
   }
 
+  const fallbackOrigin =
+    (typeof req.headers.origin === 'string' && req.headers.origin.trim()) ||
+    (typeof req.headers.referer === 'string' && req.headers.referer.trim()) ||
+    'https://venturezoneuae.com/';
+
+  const customCrmPromise = dispatchLeadToCustomCrm({
+    formName: payload.formName || 'cost_calculator',
+    leadRef: payload.leadRef || payload.trackingCode,
+    trackingCode: payload.trackingCode,
+    fullName: payload.fullName,
+    email: payload.email,
+    countryCode: payload.countryCode,
+    whatsappNumber: payload.whatsappNumber,
+    jurisdiction: payload.jurisdiction,
+    authority: payload.authority,
+    businessActivity: payload.businessActivity,
+    serviceInterest: payload.serviceInterest || payload.packageName,
+    visaCount: payload.visaCount,
+    packageName: payload.packageName,
+    estimatedTotalAed: payload.estimatedTotalAed,
+    message: payload.message,
+    source: payload.source,
+    leadChannel: payload.leadChannel,
+    isGoogleAds: payload.isGoogleAds,
+    gclid: payload.gclid,
+    utmSource: payload.utmSource,
+    utmMedium: payload.utmMedium,
+    utmCampaign: payload.utmCampaign,
+    utmTerm: payload.utmTerm,
+    landingUrl: payload.landingUrl,
+    referrer: payload.referrer,
+    fallbackOrigin,
+  });
+
   const token = process.env.PIPEDRIVE_API_TOKEN?.trim();
   const domain = process.env.PIPEDRIVE_COMPANY_DOMAIN?.trim() || 'api';
 
   if (!token) {
+    const customCrm = await customCrmPromise;
     res.json({
       syncStatus: 'pending_config',
-      message: 'PIPEDRIVE_API_TOKEN is not configured in server secrets; lead staged for sync.',
+      crmStatus: customCrm.crmStatus,
+      crmLeadId: customCrm.crmLeadId,
+      crmNote: customCrm.crmNote,
+      message:
+        customCrm.crmStatus === 'synced'
+          ? customCrm.crmNote
+          : 'PIPEDRIVE_API_TOKEN is not configured in server secrets; lead staged for sync.',
     });
     return;
   }
@@ -344,16 +522,24 @@ app.post('/api/pipedrive/sync', async (req, res) => {
       }),
     }).catch(() => undefined);
 
+    const customCrm = await customCrmPromise;
     res.json({
       syncStatus: 'synced',
       pipedrivePersonId: personId,
       pipedriveDealId: dealId,
+      crmStatus: customCrm.crmStatus,
+      crmLeadId: customCrm.crmLeadId,
+      crmNote: customCrm.crmNote,
     });
   } catch (err) {
+    const customCrm = await customCrmPromise;
     const message = err instanceof Error ? err.message : 'Unknown Pipedrive API error';
     res.status(502).json({
       syncStatus: 'failed',
       error: message.slice(0, 280),
+      crmStatus: customCrm.crmStatus,
+      crmLeadId: customCrm.crmLeadId,
+      crmNote: customCrm.crmNote,
     });
   }
 });
@@ -2031,6 +2217,8 @@ async function handleLeadEmailSubmission(req: express.Request, res: express.Resp
     utmMedium?: string;
     utmCampaign?: string;
     utmTerm?: string;
+    landingUrl?: string;
+    referrer?: string;
   };
 
   const fullName = String(body?.fullName || '').trim();
@@ -2044,6 +2232,10 @@ async function handleLeadEmailSubmission(req: express.Request, res: express.Resp
   const formName = String(body?.formName || defaultFormName).trim().slice(0, 40);
   const leadRef = String(body?.leadRef || body?.trackingCode || body?.inquiryId || '').trim();
   const message = typeof body?.message === 'string' ? body.message : '';
+  const fallbackOrigin =
+    (typeof req.headers.origin === 'string' && req.headers.origin.trim()) ||
+    (typeof req.headers.referer === 'string' && req.headers.referer.trim()) ||
+    'https://venturezoneuae.com/';
 
   if (fullName.length < 2 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     res.status(400).json({ error: 'Valid full name and email address are required.' });
@@ -2133,7 +2325,36 @@ async function handleLeadEmailSubmission(req: express.Request, res: express.Resp
   );
 
   const pdfBuffer = resolveCompanyProfilePdfBuffer();
-  const dispatch = await dispatchConfirmationEmail(template, pdfBuffer, adminAlert);
+  const [dispatch, crmDispatch] = await Promise.all([
+    dispatchConfirmationEmail(template, pdfBuffer, adminAlert),
+    dispatchLeadToCustomCrm({
+      formName,
+      leadRef,
+      trackingCode: typeof body?.trackingCode === 'string' ? body.trackingCode : undefined,
+      fullName,
+      email,
+      countryCode,
+      whatsappNumber,
+      jurisdiction,
+      authority: typeof body?.authority === 'string' ? body.authority : undefined,
+      businessActivity: typeof body?.businessActivity === 'string' ? body.businessActivity : undefined,
+      serviceInterest,
+      visaCount: typeof body?.visaCount === 'number' ? body.visaCount : undefined,
+      packageName: typeof body?.packageName === 'string' ? body.packageName : undefined,
+      estimatedTotalAed: resolvedTotal,
+      message,
+      leadChannel,
+      isGoogleAds,
+      gclid: typeof body?.gclid === 'string' ? body.gclid : undefined,
+      utmSource: typeof body?.utmSource === 'string' ? body.utmSource : undefined,
+      utmMedium: typeof body?.utmMedium === 'string' ? body.utmMedium : undefined,
+      utmCampaign: typeof body?.utmCampaign === 'string' ? body.utmCampaign : undefined,
+      utmTerm: typeof body?.utmTerm === 'string' ? body.utmTerm : undefined,
+      landingUrl: typeof body?.landingUrl === 'string' ? body.landingUrl : undefined,
+      referrer: typeof body?.referrer === 'string' ? body.referrer : undefined,
+      fallbackOrigin,
+    }),
+  ]);
 
   console.info(
     JSON.stringify({
@@ -2143,6 +2364,7 @@ async function handleLeadEmailSubmission(req: express.Request, res: express.Resp
       emailStatus: dispatch.emailStatus,
       provider: dispatch.provider,
       adminNotified: dispatch.adminNotified,
+      crmStatus: crmDispatch.crmStatus,
       emailNote: dispatch.emailStatus === 'failed' ? dispatch.emailNote : undefined,
     })
   );
@@ -2153,6 +2375,9 @@ async function handleLeadEmailSubmission(req: express.Request, res: express.Resp
     emailNote: dispatch.emailNote,
     provider: dispatch.provider,
     adminNotified: dispatch.adminNotified,
+    crmStatus: crmDispatch.crmStatus,
+    crmLeadId: crmDispatch.crmLeadId,
+    crmNote: crmDispatch.crmNote,
     customerWelcomeEmailEnabled: emailCfg.customerWelcomeEmailEnabled,
     adminLeadEmail: emailCfg.adminLeadEmail,
     keyEventName: 'lead_form_submitted',
@@ -2172,6 +2397,7 @@ async function handleLeadEmailSubmission(req: express.Request, res: express.Resp
 
 app.get('/api/leads/email-status', async (req, res) => {
   const cfg = getEmailTransportConfig();
+  const crm = getCustomCrmConfig();
   const smtpConfigured = Boolean(cfg.smtpHost && cfg.smtpUser && cfg.smtpPass);
   const resendConfigured = Boolean(cfg.resendKey);
   const simplyBizWebhookConfigured = Boolean(cfg.simplyBizWebhookUrl);
@@ -2204,6 +2430,8 @@ app.get('/api/leads/email-status', async (req, res) => {
           : 'none',
     customerWelcomeEmailEnabled: cfg.customerWelcomeEmailEnabled,
     simplyBizWebhookConfigured,
+    customCrmConfigured: Boolean(crm.url && crm.secret),
+    customCrmUrl: crm.url,
     resendConfigured,
     resendFrom: cfg.resendFrom,
     smtpConfigured,

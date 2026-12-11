@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
+import { doc, serverTimestamp, writeBatch } from 'firebase/firestore';
 import {
   ArrowRight,
   CheckCircle2,
@@ -11,11 +11,13 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { COUNTRY_CODES, detectDefaultCountryCode } from '../data/defaults';
-import { OperationType, db, handleFirestoreError } from '../lib/firebase';
+import { deriveContactProposalSummary } from '../lib/customCrm';
+import { db } from '../lib/firebase';
 import { safeReadJson } from '../lib/safeJson';
 import {
+  appendLeadKeyEventToBatch,
   buildFirestoreAttributionFields,
-  createStandaloneLeadKeyEvent,
+  buildOrderSourceLabel,
   getLeadAttribution,
   notifyBackendKeyEvent,
   pushFormSubmissionToDataLayer,
@@ -44,6 +46,7 @@ const SERVICE_OPTIONS = [
 
 interface ProposalPreviewState {
   inquiryId: string;
+  trackingCode: string;
   toEmail: string;
   recipientName: string;
   subject: string;
@@ -51,6 +54,13 @@ interface ProposalPreviewState {
   attachmentName: string;
   emailStatus: ContactEmailStatus;
   emailNote: string;
+  crmNote: string;
+}
+
+function generateTrackingCode(): string {
+  const random = Math.random().toString(36).substring(2, 6).toUpperCase();
+  const digits = Math.floor(1000 + Math.random() * 9000);
+  return `MRD-${digits}-${random}`;
 }
 
 export function ContactPage({ cms, onStartQuote, onLeadSubmitted }: ContactPageProps) {
@@ -66,8 +76,6 @@ export function ContactPage({ cms, onStartQuote, onLeadSubmitted }: ContactPageP
   const [errorMsg, setErrorMsg] = useState('');
   const [preview, setPreview] = useState<ProposalPreviewState | null>(null);
 
-  const rawSite = cms.siteName?.trim();
-  const brandName = !rawSite || rawSite === 'Meridian Setup' ? 'venturezoneuae.com' : rawSite;
   const cleanWaDigits = cms.whatsappNumber.replace(/[^\d]/g, '');
 
   async function handleSubmit(e: React.FormEvent) {
@@ -92,35 +100,119 @@ export function ContactPage({ cms, onStartQuote, onLeadSubmitted }: ContactPageP
     }
 
     setSubmitting(true);
+    const trackingCode = generateTrackingCode();
     const inquiryId = `inq_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+    const orderId = `ord_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
     const attribution = getLeadAttribution();
+    const sourceLabel = buildOrderSourceLabel('Contact Us Proposal Form', attribution);
     const attributionFields = buildFirestoreAttributionFields(attribution);
+    const summary = deriveContactProposalSummary({
+      serviceInterest,
+      jurisdiction,
+      message,
+      cmsPrices: {
+        zeroVisaPriceAed: cms.zeroVisaPriceAed,
+        oneVisaPriceAed: cms.oneVisaPriceAed,
+        mainlandPriceAed: cms.mainlandPriceAed,
+      },
+    });
+    const landingUrl = typeof window !== 'undefined' ? window.location.href : undefined;
+    const referrer = typeof document !== 'undefined' ? document.referrer || 'Direct' : 'Direct';
+
+    let pipedriveSyncStatus: 'pending' | 'synced' | 'pending_config' | 'failed' = 'pending';
+    let pipedriveDealId: string | undefined;
+    let pipedrivePersonId: string | undefined;
+    let pipedriveError: string | undefined;
+    let customCrmNote = 'Saved to your formation tracker';
+
+    try {
+      const syncRes = await fetch('/api/pipedrive/sync', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          formName: 'contact_proposal',
+          leadRef: trackingCode,
+          trackingCode,
+          fullName: trimmedName,
+          countryCode,
+          whatsappNumber: cleanedPhone,
+          email: trimmedEmail,
+          jurisdiction: summary.orderJurisdiction,
+          authority: summary.authority,
+          businessActivity: summary.businessActivity,
+          visaCount: summary.visaCount,
+          packageName: summary.packageName,
+          serviceInterest,
+          estimatedTotalAed: summary.estimatedTotalAed,
+          message: message.trim(),
+          source: sourceLabel,
+          landingUrl,
+          referrer,
+          ...attributionFields,
+        }),
+      });
+      const parsedSync = await safeReadJson<{
+        syncStatus?: 'synced' | 'pending_config' | 'failed';
+        pipedriveDealId?: string;
+        pipedrivePersonId?: string;
+        crmStatus?: string;
+        crmNote?: string;
+        error?: string;
+      }>(syncRes);
+      const syncJson = parsedSync.data;
+      if (syncJson?.crmStatus === 'synced') {
+        customCrmNote = syncJson.crmNote || 'Synced to Simply Biz CRM';
+      }
+      if (syncJson?.syncStatus) {
+        pipedriveSyncStatus = syncJson.syncStatus;
+        pipedriveDealId = syncJson.pipedriveDealId;
+        pipedrivePersonId = syncJson.pipedrivePersonId;
+        pipedriveError = syncJson.error;
+        if (syncJson.syncStatus === 'synced' && syncJson.pipedriveDealId) {
+          customCrmNote = `CRM Deal #${syncJson.pipedriveDealId} created`;
+        } else if (syncJson.crmStatus !== 'synced' && syncJson.syncStatus === 'pending_config') {
+          customCrmNote = 'Inquiry saved & queued for advisor callback';
+        }
+      }
+    } catch {
+      pipedriveSyncStatus = 'pending';
+    }
 
     let emailStatus: ContactEmailStatus = 'template_ready';
-    let emailSubject = `Welcome to Simply Biz — Your UAE Business Setup Confirmation (${jurisdiction})`;
-    let emailNote = 'Inquiry logged and sent to our advisory desk (info@simply-biz.com).';
+    let emailSubject = `Welcome to Simply Biz — Your UAE Business Setup Confirmation [Ref: ${trackingCode}]`;
+    let emailNote =
+      'Welcome confirmation logged and sent to our advisory desk (info@simply-biz.com).';
     let emailProvider: string | undefined;
     let templateBody = '';
     let attachmentName = 'Simply-Biz-Company-Profile.pdf';
     let fullTemplate: LeadEmailTemplateSummary | undefined;
 
     try {
-      const emailRes = await fetch('/api/contact/send-proposal', {
+      const emailRes = await fetch('/api/leads/send-confirmation-email', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          formName: 'contact_proposal',
           inquiryId,
-          leadRef: inquiryId,
+          leadRef: trackingCode,
+          trackingCode,
           fullName: trimmedName,
           email: trimmedEmail,
           countryCode,
           whatsappNumber: cleanedPhone,
           jurisdiction,
+          authority: summary.authority,
+          businessActivity: summary.businessActivity,
           serviceInterest,
+          visaCount: summary.visaCount,
+          packageName: summary.packageName,
+          estimatedTotalAed: summary.estimatedTotalAed,
           zeroVisaPriceAed: cms.zeroVisaPriceAed,
           oneVisaPriceAed: cms.oneVisaPriceAed,
           mainlandPriceAed: cms.mainlandPriceAed,
           message: message.trim(),
+          landingUrl,
+          referrer,
           ...attributionFields,
         }),
       });
@@ -128,6 +220,8 @@ export function ContactPage({ cms, onStartQuote, onLeadSubmitted }: ContactPageP
         emailStatus?: ContactEmailStatus;
         emailNote?: string;
         provider?: string;
+        crmStatus?: string;
+        crmNote?: string;
         template?: LeadEmailTemplateSummary;
       }>(emailRes);
       if (parsedEmail.isHtml) {
@@ -149,6 +243,9 @@ export function ContactPage({ cms, onStartQuote, onLeadSubmitted }: ContactPageP
         if (json?.provider) {
           emailProvider = json.provider;
         }
+        if (json?.crmStatus === 'synced' && json?.crmNote) {
+          customCrmNote = json.crmNote;
+        }
         if (json?.template) {
           fullTemplate = json.template;
           emailSubject = json.template.subject;
@@ -158,13 +255,22 @@ export function ContactPage({ cms, onStartQuote, onLeadSubmitted }: ContactPageP
       }
     } catch {
       emailStatus = 'failed';
-      emailNote = 'Unable to reach /api/contact/send-proposal on the server.';
+      emailNote = 'Unable to reach /api/leads/send-confirmation-email on the server.';
+      notifyBackendKeyEvent({
+        formName: 'contact_proposal',
+        leadRef: trackingCode,
+        jurisdiction,
+        packageName: summary.packageName,
+        estimatedValueAed: summary.estimatedTotalAed,
+        attribution,
+      });
     }
 
     const inquiryStatus = emailStatus === 'sent' ? 'Proposal Sent' : 'New';
 
     try {
-      await setDoc(doc(db, 'contactInquiries', inquiryId), {
+      const batch = writeBatch(db);
+      batch.set(doc(db, 'contactInquiries', inquiryId), {
         id: inquiryId,
         fullName: trimmedName.slice(0, 120),
         email: trimmedEmail.slice(0, 200),
@@ -182,91 +288,127 @@ export function ContactPage({ cms, onStartQuote, onLeadSubmitted }: ContactPageP
         updatedAt: serverTimestamp(),
       });
 
-      const estValue = serviceInterest.includes('10,999')
-        ? 10999
-        : serviceInterest.includes('10,500')
-          ? 10500
-          : serviceInterest.includes('5,999')
-            ? 5999
-            : cms.zeroVisaPriceAed;
+      const orderPayload: Record<string, unknown> = {
+        trackingCode,
+        fullName: trimmedName.slice(0, 120),
+        countryCode: countryCode.slice(0, 8),
+        whatsappNumber: cleanedPhone.slice(0, 32),
+        email: trimmedEmail.slice(0, 200),
+        jurisdiction: summary.orderJurisdiction,
+        authority: summary.authority.slice(0, 80),
+        businessActivity: summary.businessActivity.slice(0, 120),
+        visaCount: summary.visaCount,
+        packageId: summary.packageId,
+        packageName: summary.packageName,
+        estimatedTotalAed: summary.estimatedTotalAed,
+        status: 'New Lead',
+        currentStep: 1,
+        source: sourceLabel,
+        ...attributionFields,
+        pipedriveSyncStatus,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+      if (pipedriveDealId) {
+        orderPayload.pipedriveDealId = pipedriveDealId.slice(0, 64);
+      }
+      if (pipedrivePersonId) {
+        orderPayload.pipedrivePersonId = pipedrivePersonId.slice(0, 64);
+      }
+      if (pipedriveError) {
+        orderPayload.pipedriveError = pipedriveError.slice(0, 300);
+      }
+      if (message.trim()) {
+        orderPayload.notes = message.trim().slice(0, 1000);
+      }
 
-      await createStandaloneLeadKeyEvent({
-        formName: 'contact_proposal',
-        leadRef: inquiryId,
-        jurisdiction,
-        estimatedValueAed: estValue,
-        attribution,
-      }).catch(() => undefined);
+      batch.set(doc(db, 'orders', orderId), orderPayload);
+      batch.set(doc(db, 'orderStatus', trackingCode), {
+        trackingCode,
+        jurisdiction: summary.orderJurisdiction,
+        authority: summary.authority.slice(0, 80),
+        packageName: summary.packageName,
+        visaCount: summary.visaCount,
+        estimatedTotalAed: summary.estimatedTotalAed,
+        status: 'New Lead',
+        currentStep: 1,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
 
-      pushFormSubmissionToDataLayer({
+      appendLeadKeyEventToBatch(batch, {
         formName: 'contact_proposal',
-        formLabel: 'Contact Us Proposal Form',
-        leadRef: inquiryId,
+        leadRef: trackingCode,
         jurisdiction,
-        packageName: serviceInterest.slice(0, 100),
-        valueAed: estValue,
+        estimatedValueAed: summary.estimatedTotalAed,
         attribution,
       });
 
-      notifyBackendKeyEvent({
-        formName: 'contact_proposal',
-        leadRef: inquiryId,
-        jurisdiction,
-        packageName: serviceInterest.slice(0, 100),
-        estimatedValueAed: estValue,
-        attribution,
-      });
+      await batch.commit();
+    } catch (err) {
+      console.warn('Contact Firestore persistence warning:', err);
+    }
 
-      const previewPayload: ProposalPreviewState = {
-        inquiryId,
+    pushFormSubmissionToDataLayer({
+      formName: 'contact_proposal',
+      formLabel: 'Contact Us Proposal Form',
+      leadRef: trackingCode,
+      jurisdiction,
+      packageName: summary.packageName,
+      valueAed: summary.estimatedTotalAed,
+      attribution,
+    });
+
+    const previewPayload: ProposalPreviewState = {
+      inquiryId,
+      trackingCode,
+      toEmail: trimmedEmail,
+      recipientName: trimmedName,
+      subject: emailSubject,
+      bodyText: templateBody,
+      attachmentName,
+      emailStatus,
+      emailNote,
+      crmNote: customCrmNote,
+    };
+    setPreview(previewPayload);
+
+    onLeadSubmitted?.({
+      formName: 'contact_proposal',
+      formTitle: 'Custom UAE Setup Proposal Request',
+      leadRef: trackingCode,
+      trackingCode,
+      fullName: trimmedName,
+      email: trimmedEmail,
+      countryCode,
+      whatsappNumber: cleanedPhone,
+      jurisdiction,
+      authority: summary.authority,
+      businessActivity: summary.businessActivity,
+      serviceInterest,
+      visaCount: summary.visaCount,
+      packageName: summary.packageName,
+      estimatedTotalAed: summary.estimatedTotalAed,
+      message: message.trim() || undefined,
+      pipedriveNote: customCrmNote,
+      emailStatus,
+      emailNote,
+      emailProvider,
+      emailTemplate: fullTemplate || {
+        subject: emailSubject,
         toEmail: trimmedEmail,
         recipientName: trimmedName,
-        subject: emailSubject,
         bodyText: templateBody,
         attachmentName,
-        emailStatus,
-        emailNote,
-      };
-      setPreview(previewPayload);
+      },
+      submittedAt: new Date().toISOString(),
+    });
 
-      onLeadSubmitted?.({
-        formName: 'contact_proposal',
-        formTitle: 'Custom UAE Setup Proposal Request',
-        leadRef: inquiryId,
-        fullName: trimmedName,
-        email: trimmedEmail,
-        countryCode,
-        whatsappNumber: cleanedPhone,
-        jurisdiction,
-        serviceInterest,
-        estimatedTotalAed: estValue,
-        message: message.trim() || undefined,
-        emailStatus,
-        emailNote,
-        emailProvider,
-        emailTemplate: fullTemplate || {
-          subject: emailSubject,
-          toEmail: trimmedEmail,
-          recipientName: trimmedName,
-          bodyText: templateBody,
-          attachmentName,
-        },
-        submittedAt: new Date().toISOString(),
-      });
-
-      setFullName('');
-      setEmail('');
-      setWhatsappNumber('');
-      setMessage('');
-    } catch (err) {
-      try {
-        handleFirestoreError(err, OperationType.WRITE, `contactInquiries/${inquiryId}`);
-      } catch {
-        setErrorMsg('Unable to submit your message right now. Please try again shortly.');
-      }
-    } finally {
-      setSubmitting(false);
-    }
+    setFullName('');
+    setEmail('');
+    setWhatsappNumber('');
+    setMessage('');
+    setSubmitting(false);
   }
 
   return (
@@ -355,9 +497,13 @@ export function ContactPage({ cms, onStartQuote, onLeadSubmitted }: ContactPageP
                 <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-[#008A72]" />
                 <div>
                   <div className="font-display text-base font-bold text-[#111827]">
-                    Thank You, {preview.recipientName} — Inquiry Logged
+                    Thank You, {preview.recipientName}! — Ref{' '}
+                    <span className="font-mono text-[#008A72]">{preview.trackingCode}</span>
                   </div>
                   <p className="mt-1 text-xs text-slate-700">{preview.emailNote}</p>
+                  <p className="mt-0.5 text-[11px] font-medium text-[#008A72]">
+                    {preview.crmNote}
+                  </p>
                 </div>
               </div>
 
@@ -377,7 +523,7 @@ export function ContactPage({ cms, onStartQuote, onLeadSubmitted }: ContactPageP
                       }`}
                     >
                       {preview.emailStatus === 'sent'
-                        ? 'Sent to Advisory Desk'
+                        ? 'Welcome Email + PDF Sent'
                         : 'Logged for Advisor Follow-Up'}
                     </span>
                   </div>
