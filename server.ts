@@ -13,6 +13,10 @@ import {
   createLeadDeduper,
   type CustomCrmLeadInput,
 } from './src/lib/customCrm.ts';
+import {
+  parseEmailAddressList,
+  resolveAdminLeadRecipients,
+} from './src/lib/leadRecipients.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -1372,10 +1376,11 @@ function getEmailTransportConfig() {
     cleanEnvValue(process.env.SMTP_FROM),
     smtpUser || 'info@simply-biz.com'
   );
-  const adminLeadEmail =
-    cleanEnvValue(process.env.ADMIN_LEAD_EMAIL) ||
-    cleanEnvValue(process.env.SMTP_ADMIN_TO) ||
-    'info@simply-biz.com';
+  const { primaryAdminEmail: adminLeadEmail, notificationRecipients: adminLeadRecipients } =
+    resolveAdminLeadRecipients(
+      cleanEnvValue(process.env.ADMIN_LEAD_EMAIL),
+      cleanEnvValue(process.env.SMTP_ADMIN_TO)
+    );
   const welcomeEnv = cleanEnvValue(process.env.ENABLE_CUSTOMER_WELCOME_EMAIL).toLowerCase();
   const customerWelcomeEmailEnabled = welcomeEnv !== 'false';
   const simplyBizWebhookUrl = cleanEnvValue(process.env.SIMPLY_BIZ_EMAIL_WEBHOOK_URL);
@@ -1391,6 +1396,7 @@ function getEmailTransportConfig() {
     smtpSecure,
     smtpFrom,
     adminLeadEmail,
+    adminLeadRecipients,
     customerWelcomeEmailEnabled,
     simplyBizWebhookUrl,
     simplyBizWebhookSecret,
@@ -1404,9 +1410,14 @@ function buildAdminLeadEmail(
     gclid?: string;
     utmCampaign?: string;
   },
-  adminToEmail: string,
+  adminToEmails: string | string[],
   customerWelcomeEmailEnabled = true
 ) {
+  const toEmails = parseEmailAddressList(adminToEmails);
+  const resolvedToEmails =
+    toEmails.length > 0 ? toEmails : resolveAdminLeadRecipients().notificationRecipients;
+  const primaryToEmail = resolvedToEmails[0];
+
   const safeName = stripHeaderLineBreaks(input.fullName).slice(0, 120);
   const safeEmail = stripHeaderLineBreaks(input.email).slice(0, 200);
   const safePhone = stripHeaderLineBreaks(`${input.countryCode || '+971'} ${input.whatsappNumber || ''}`).slice(0, 40);
@@ -1418,12 +1429,15 @@ function buildAdminLeadEmail(
   const safeFormName = stripHeaderLineBreaks(input.formName || 'website_form').slice(0, 40);
   const safeChannel = stripHeaderLineBreaks(input.leadChannel || 'Organic / Direct').slice(0, 80);
   const safeMsg = (input.message || '').trim().slice(0, 1200);
+  const safeActivity = stripHeaderLineBreaks(input.businessActivity || '').slice(0, 120);
+  const safeUtmCampaign = stripHeaderLineBreaks(input.utmCampaign || '').slice(0, 160);
+  const safeGclid = stripHeaderLineBreaks(input.gclid || '').slice(0, 200);
   const totalAed = Math.round(Number(input.breakdown?.totalAed || input.estimatedTotalAed || 0));
 
-  const subject = `Simply Biz Lead (${safeFormName}): ${safeName} · ${safeJurisdiction}${safeLeadRef ? ` [${safeLeadRef}]` : ''}`;
+  const subject = `New Lead Registered (${safeFormName}): ${safeName} · ${safeJurisdiction}${safeLeadRef ? ` [${safeLeadRef}]` : ''}`;
 
   const text = [
-    `New Website Lead Submitted for Simply Biz`,
+    `New Lead Registered on Simply Biz`,
     ``,
     `Lead Source / Channel: ${safeChannel}${input.isGoogleAds ? ' (Google Ads)' : ''}`,
     `Form: ${safeFormName}`,
@@ -1472,7 +1486,7 @@ function buildAdminLeadEmail(
               <span style="display:inline-block;background:#f85508;color:#FFFFFF;font-size:10px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;padding:4px 10px;border-radius:4px;">
                 ${escapeHtml(safeChannel)}${input.isGoogleAds ? ' · Google Ads' : ''}
               </span>
-              <div style="margin-top:6px;font-size:11px;color:#E2E8F0;font-weight:600;">New Lead Notification</div>
+              <div style="margin-top:6px;font-size:11px;color:#E2E8F0;font-weight:600;">New Lead Registered</div>
             </td>
           </tr>
         </table>
@@ -1514,18 +1528,18 @@ function buildAdminLeadEmail(
               : ''
           }
           ${
-            input.businessActivity
+            safeActivity
               ? `<tr>
                   <td width="150" style="padding:10px 14px;border-bottom:1px solid #D6DDF5;color:#64748B;font-weight:600;">Business Activity</td>
-                  <td style="padding:10px 14px;border-bottom:1px solid #D6DDF5;color:#0F172A;">${escapeHtml(input.businessActivity)}</td>
+                  <td style="padding:10px 14px;border-bottom:1px solid #D6DDF5;color:#0F172A;">${escapeHtml(safeActivity)}</td>
                 </tr>`
               : ''
           }
           ${
-            input.gclid || input.utmCampaign
+            safeGclid || safeUtmCampaign
               ? `<tr>
                   <td width="150" style="padding:10px 14px;border-bottom:1px solid #D6DDF5;color:#64748B;font-weight:600;">Ads Attribution</td>
-                  <td style="padding:10px 14px;border-bottom:1px solid #D6DDF5;color:#0F172A;">${input.utmCampaign ? `Campaign: ${escapeHtml(input.utmCampaign)} ` : ''}${input.gclid ? `GCLID: <code>${escapeHtml(input.gclid)}</code>` : ''}</td>
+                  <td style="padding:10px 14px;border-bottom:1px solid #D6DDF5;color:#0F172A;">${safeUtmCampaign ? `Campaign: ${escapeHtml(safeUtmCampaign)} ` : ''}${safeGclid ? `GCLID: <code>${escapeHtml(safeGclid)}</code>` : ''}</td>
                 </tr>`
               : ''
           }
@@ -1560,7 +1574,8 @@ function buildAdminLeadEmail(
 </html>`;
 
   return {
-    toEmail: adminToEmail,
+    toEmail: primaryToEmail,
+    toEmails: resolvedToEmails,
     replyTo: safeEmail,
     subject,
     text,
@@ -1597,7 +1612,7 @@ interface SimpleMailAttachment {
 
 interface SimpleMailPayload {
   from: string;
-  to: string;
+  to: string | string[];
   replyTo?: string;
   subject: string;
   text: string;
@@ -1608,6 +1623,17 @@ interface SimpleMailPayload {
 function extractEnvelopeAddress(addr: string): string {
   const match = addr.match(/<([^<>@\s]+@[^<>@\s]+)>/);
   return (match ? match[1] : addr).trim();
+}
+
+function extractEnvelopeAddresses(addr: string | string[]): string[] {
+  return parseEmailAddressList(addr);
+}
+
+function formatToHeader(to: string | string[]): string {
+  if (Array.isArray(to)) {
+    return to.map((entry) => stripHeaderLineBreaks(entry)).filter(Boolean).join(', ');
+  }
+  return stripHeaderLineBreaks(to);
 }
 
 function encodeHeaderUtf8(value: string): string {
@@ -1650,7 +1676,7 @@ function buildSmtpMimePayload(mail: SimpleMailPayload): string {
     `Date: ${new Date().toUTCString()}`,
     `Message-ID: <${Date.now()}.${Math.random().toString(36).slice(2)}@${messageIdDomain}>`,
     `From: ${stripHeaderLineBreaks(mail.from)}`,
-    `To: ${stripHeaderLineBreaks(mail.to)}`,
+    `To: ${formatToHeader(mail.to)}`,
     ...(mail.replyTo ? [`Reply-To: ${stripHeaderLineBreaks(mail.replyTo)}`] : []),
     `Subject: ${encodeHeaderUtf8(mail.subject)}`,
     `MIME-Version: 1.0`,
@@ -1891,9 +1917,14 @@ function createBuiltInSmtpClient(cfg: ReturnType<typeof getEmailTransportConfig>
       const session = await connectAndAuth();
       try {
         const fromAddr = extractEnvelopeAddress(mail.from || cfg.smtpUser);
-        const toAddr = extractEnvelopeAddress(mail.to);
+        const toAddrs = extractEnvelopeAddresses(mail.to);
+        if (toAddrs.length === 0) {
+          throw new Error('No valid recipient email address provided.');
+        }
         await session.sendCommand(`MAIL FROM:<${fromAddr}>`, [250]);
-        await session.sendCommand(`RCPT TO:<${toAddr}>`, [250, 251]);
+        for (const toAddr of toAddrs) {
+          await session.sendCommand(`RCPT TO:<${toAddr}>`, [250, 251]);
+        }
         await session.sendCommand('DATA', [354]);
         const mime = buildSmtpMimePayload(mail);
         await session.sendData(mime);
@@ -1967,7 +1998,8 @@ async function dispatchConfirmationEmail(
         body: JSON.stringify({
           source: 'simply-biz.com',
           from: smtpFrom,
-          to: adminAlert.toEmail,
+          to: adminAlert.toEmails.join(', '),
+          toEmails: adminAlert.toEmails,
           replyTo: adminAlert.replyTo,
           subject: adminAlert.subject,
           text: adminAlert.text,
@@ -2072,7 +2104,7 @@ async function dispatchConfirmationEmail(
         },
         body: JSON.stringify({
           from: resendFrom,
-          to: [adminAlert.toEmail],
+          to: adminAlert.toEmails,
           reply_to: adminAlert.replyTo,
           subject: adminAlert.subject,
           html: adminAlert.html,
@@ -2159,7 +2191,7 @@ async function dispatchConfirmationEmail(
 
       await transporter.sendMail({
         from: smtpFrom,
-        to: adminAlert.toEmail,
+        to: adminAlert.toEmails,
         replyTo: adminAlert.replyTo,
         subject: adminAlert.subject,
         text: adminAlert.text,
@@ -2320,7 +2352,7 @@ async function handleLeadEmailSubmission(req: express.Request, res: express.Resp
       gclid: typeof body?.gclid === 'string' ? body.gclid : undefined,
       utmCampaign: typeof body?.utmCampaign === 'string' ? body.utmCampaign : undefined,
     },
-    emailCfg.adminLeadEmail,
+    emailCfg.adminLeadRecipients,
     emailCfg.customerWelcomeEmailEnabled
   );
 
@@ -2364,6 +2396,7 @@ async function handleLeadEmailSubmission(req: express.Request, res: express.Resp
       emailStatus: dispatch.emailStatus,
       provider: dispatch.provider,
       adminNotified: dispatch.adminNotified,
+      adminRecipientCount: emailCfg.adminLeadRecipients.length,
       crmStatus: crmDispatch.crmStatus,
       emailNote: dispatch.emailStatus === 'failed' ? dispatch.emailNote : undefined,
     })
@@ -2441,6 +2474,7 @@ app.get('/api/leads/email-status', async (req, res) => {
     smtpUser: cfg.smtpUser || null,
     smtpFrom: cfg.smtpFrom,
     adminLeadEmail: cfg.adminLeadEmail,
+    adminRecipientCount: cfg.adminLeadRecipients.length,
     ...(smtpVerified !== null ? { smtpVerified, smtpError } : {}),
   });
 });
