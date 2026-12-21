@@ -285,24 +285,32 @@ export function SiteFooter({
           </div>
         </div>
 
-        {/* Bottom Legal & Compliance Row (Admin Portal hidden from footer; accessed via /#admin) */}
-        <div className="mt-10 flex flex-col items-start justify-between gap-4 border-t border-white/10 pt-6 text-xs text-slate-400 sm:flex-row sm:items-center">
-          <div>
-            © {new Date().getFullYear()} {brandName} Corporate Services LLC · Registered in
-            Dubai, UAE.
+        {/* Authorization & License Notice */}
+        <div className="mt-10 border-t border-white/10 pt-6">
+          <p className="text-xs leading-relaxed text-slate-300 sm:text-sm">
+            Feelix Consulting Ltd, trading as VentureZone UAE, is an authorized representative of WE
+            SETUP BUSINESS L.L.C-FZ (License No. 2201174.01).
+          </p>
+
+          {/* Bottom Legal & Compliance Row (Admin Portal hidden from footer; accessed via /#admin) */}
+          <div className="mt-4 flex flex-col items-start justify-between gap-4 text-xs text-slate-400 sm:flex-row sm:items-center">
+            <div>
+              © {new Date().getFullYear()} {brandName} Corporate Services LLC · Registered in
+              Dubai, UAE.
+            </div>
+            <nav aria-label="Legal pages" className="flex flex-wrap items-center gap-x-5 gap-y-2">
+              {LEGAL_PAGE_LINKS.map((legal) => (
+                <button
+                  key={legal.slug}
+                  type="button"
+                  onClick={() => onNavigate(legal.slug)}
+                  className="transition-colors hover:text-white"
+                >
+                  {legal.label}
+                </button>
+              ))}
+            </nav>
           </div>
-          <nav aria-label="Legal pages" className="flex flex-wrap items-center gap-x-5 gap-y-2">
-            {LEGAL_PAGE_LINKS.map((legal) => (
-              <button
-                key={legal.slug}
-                type="button"
-                onClick={() => onNavigate(legal.slug)}
-                className="transition-colors hover:text-white"
-              >
-                {legal.label}
-              </button>
-            ))}
-          </nav>
         </div>
       </div>
     </footer>
