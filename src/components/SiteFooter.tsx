@@ -290,6 +290,7 @@ export function SiteFooter({
           <p className="text-xs leading-relaxed text-slate-300 sm:text-sm">
             Feelix Consulting Ltd, trading as VentureZone UAE, is an authorized representative of WE
             SETUP BUSINESS L.L.C-FZ (License No. 2201174.01).
+            
           </p>
 
           {/* Bottom Legal & Compliance Row (Admin Portal hidden from footer; accessed via /#admin) */}
