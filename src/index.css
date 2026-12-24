@@ -29,6 +29,15 @@
   font-variant-numeric: tabular-nums;
 }
 
+.wsb-theme,
+.wsb-theme h1,
+.wsb-theme h2,
+.wsb-theme h3,
+.wsb-theme h4,
+.wsb-theme button {
+  font-family: "Hanken Grotesk", ui-sans-serif, system-ui, sans-serif;
+}
+
 /* Spatial UI glass surface utilities */
 .spatial-glass {
   background: rgba(255, 255, 255, 0.84);

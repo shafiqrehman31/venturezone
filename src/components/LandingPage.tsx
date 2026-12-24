@@ -70,6 +70,7 @@ import {
   MainlandPage,
 } from './SiteSubpages';
 import { GoogleChatbot } from './GoogleChatbot';
+import { OurPartnersPage } from './OurPartnersPage';
 import { ThankYouPage } from './ThankYouPage';
 
 const SITELINK_ANCHOR_MAP: Record<string, string> = {
@@ -320,8 +321,12 @@ export function LandingPage() {
   useEffect(() => {
     const raw = cms.siteName?.trim();
     const brandName = !raw || raw === 'Meridian Setup' ? 'venturezoneuae.com' : raw;
+    if (currentSlug === 'our-partners' || currentSlug === 'partners') {
+      document.title = `Our Partners — VentureZone UAE | We Setup Business`;
+      return;
+    }
     document.title = `${brandName} — Launch Your Dubai Company in 48 Hours`;
-  }, [cms.siteName]);
+  }, [cms.siteName, currentSlug]);
 
   // Sync uploaded or default favicon to document head
   useEffect(() => {
@@ -549,6 +554,12 @@ export function LandingPage() {
     cms.heroSubheadline === DEFAULT_CMS_LANDING.heroSubheadline
       ? homeMenuItem.pageSubtitle
       : cms.heroSubheadline;
+
+  const isPartnersRoute = currentSlug === 'our-partners' || currentSlug === 'partners';
+
+  if (isPartnersRoute) {
+    return <OurPartnersPage cms={cms} onBackToSite={() => navigatePage('home')} />;
+  }
 
   return (
     <div className="min-h-screen bg-[#FAFAFB] pb-20 text-[#1E293B] md:pb-0">
