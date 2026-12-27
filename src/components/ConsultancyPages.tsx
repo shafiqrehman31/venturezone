@@ -26,7 +26,6 @@ import {
   CONSULTANCY_LOCATION,
   CONSULTANCY_PHONE_DISPLAY,
   CONSULTATION_TOPICS,
-  CONTACT_TIME_SLOTS,
   FREE_ZONE_VS_MAINLAND_ROWS,
   NINE_CONSULTANCY_SERVICES,
   buildConsultancyWaHref,
@@ -665,7 +664,6 @@ export function AboutPage({ onOpenBooking }: { onOpenBooking: (topic?: string) =
 }
 
 export function ConsultancyContactPage({ cms }: { cms: Omit<CmsLandingConfig, 'updatedAt'> }) {
-  const [slot, setSlot] = useState(CONTACT_TIME_SLOTS[0]);
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [whatsappNumber, setWhatsappNumber] = useState('');
@@ -703,9 +701,7 @@ export function ConsultancyContactPage({ cms }: { cms: Omit<CmsLandingConfig, 'u
     const sourceLabel = buildOrderSourceLabel('Consultancy Contact Form', attribution);
     const attributionFields = buildFirestoreAttributionFields(attribution);
     const cleanedPhone = whatsappNumber.replace(/\D/g, '');
-    const combinedNotes = [`Preferred slot (GST): ${slot}`, message.trim()]
-      .filter(Boolean)
-      .join(' | ');
+    const combinedNotes = message.trim();
     const jurisdiction: ContactJurisdiction = 'Need Advice';
 
     try {
@@ -841,7 +837,7 @@ export function ConsultancyContactPage({ cms }: { cms: Omit<CmsLandingConfig, 'u
       <div className="mt-10 grid grid-cols-1 gap-8 lg:grid-cols-12">
         <div className="rounded-2xl border border-slate-200 bg-white p-7 shadow-sm lg:col-span-7">
           <h2 className="font-display text-xl font-bold text-[#111827]">
-            Select a Preferred Time & Send Your Details
+            Send Your Details
           </h2>
 
           {submittedRef ? (
@@ -851,8 +847,8 @@ export function ConsultancyContactPage({ cms }: { cms: Omit<CmsLandingConfig, 'u
                 Consultation Request Submitted
               </h3>
               <p className="text-sm text-slate-600">
-                Reference <strong className="text-[#111827]">{submittedRef}</strong> is booked for{' '}
-                <strong>{slot}</strong> (GST). An advisor will reach out within one business day.
+                Reference <strong className="text-[#111827]">{submittedRef}</strong> has been
+                received. An advisor will reach out within one business day.
               </p>
               <button
                 type="button"
@@ -864,31 +860,6 @@ export function ConsultancyContactPage({ cms }: { cms: Omit<CmsLandingConfig, 'u
             </div>
           ) : (
             <form onSubmit={handleSubmit} className="mt-6 space-y-5">
-              <div>
-                <p className="mb-2 text-xs font-semibold text-slate-700">
-                  Preferred Consultation Time (GST)
-                </p>
-                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-                  {CONTACT_TIME_SLOTS.map((item) => {
-                    const active = slot === item;
-                    return (
-                      <button
-                        key={item}
-                        type="button"
-                        onClick={() => setSlot(item)}
-                        className={`min-h-[42px] rounded-xl border px-2.5 text-xs font-semibold transition-colors ${
-                          active
-                            ? 'border-[#ff0031] bg-[#ff0031]/5 text-[#111827]'
-                            : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
-                        }`}
-                      >
-                        {item}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-700">
