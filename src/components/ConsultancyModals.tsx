@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import { doc, serverTimestamp, writeBatch } from 'firebase/firestore';
 import {
   ArrowRight,
-  Calendar,
   CheckCircle2,
   FileDown,
   Landmark,
@@ -11,7 +10,6 @@ import {
   X,
 } from 'lucide-react';
 import {
-  CONSULTATION_TIME_SLOTS,
   CONSULTATION_TOPICS,
   type AdvisoryGuideArticle,
 } from '../data/consultancy';
@@ -254,7 +252,6 @@ export function BookConsultationModal({
   initialTopic?: string;
   onClose: () => void;
 }) {
-  const [slot, setSlot] = useState(CONSULTATION_TIME_SLOTS[0]);
   const [topic, setTopic] = useState(initialTopic || CONSULTATION_TOPICS[0]);
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
@@ -296,7 +293,6 @@ export function BookConsultationModal({
         countryCode,
         whatsappNumber,
         topic,
-        preferredSlot: slot,
       });
       setSubmittedRef(res.trackingCode);
       setFullName('');
@@ -323,9 +319,8 @@ export function BookConsultationModal({
             Consultation Request Received
           </h3>
           <p className="text-sm leading-relaxed text-slate-600">
-            Thank you! Reference <strong className="text-[#111827]">{submittedRef}</strong> is
-            confirmed for <strong>{slot}</strong> (GST). An advisor will confirm via WhatsApp and
-            email within one business day.
+            Thank you! Reference <strong className="text-[#111827]">{submittedRef}</strong> has been
+            received. An advisor will confirm via WhatsApp and email within one business day.
           </p>
           <button
             type="button"
@@ -337,32 +332,6 @@ export function BookConsultationModal({
         </div>
       ) : (
         <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <p className="mb-2 text-xs font-semibold text-slate-700">
-              Pick a Preferred Time Slot (GST)
-            </p>
-            <div className="grid grid-cols-2 gap-2">
-              {CONSULTATION_TIME_SLOTS.map((item) => {
-                const active = slot === item;
-                return (
-                  <button
-                    key={item}
-                    type="button"
-                    onClick={() => setSlot(item)}
-                    className={`flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-colors ${
-                      active
-                        ? 'border-[#ff0031] bg-[#ff0031]/5 text-[#111827]'
-                        : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
-                    }`}
-                  >
-                    <Calendar className={`h-3.5 w-3.5 ${active ? 'text-[#ff0031]' : 'text-slate-400'}`} />
-                    <span>{item}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">Full Name *</label>
