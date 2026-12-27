@@ -1,11 +1,17 @@
 import { useState } from 'react';
-import { Mail, Menu, MessageCircle, Phone, X } from 'lucide-react';
-import type { NavMenuItem } from '../types/domain';
+import { Calendar, Menu, MessageCircle, Phone, X } from 'lucide-react';
+import {
+  CONSULTANCY_HOURS,
+  CONSULTANCY_PHONE_DISPLAY,
+  buildConsultancyWaHref,
+  type ConsultancyNavItem,
+} from '../data/consultancy';
 
 interface SiteHeaderProps {
   currentSlug: string;
-  navItems: NavMenuItem[];
+  navItems: ConsultancyNavItem[];
   onNavigate: (slug: string) => void;
+  onOpenBooking: (topic?: string) => void;
   logoDataUrl?: string;
   siteName?: string;
   phoneDisplay?: string;
@@ -16,6 +22,7 @@ export function SiteHeader({
   currentSlug,
   navItems,
   onNavigate,
+  onOpenBooking,
   logoDataUrl,
   siteName,
   phoneDisplay,
@@ -23,18 +30,15 @@ export function SiteHeader({
 }: SiteHeaderProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const rawSite = siteName?.trim();
-  const brandName = !rawSite || rawSite === 'Meridian Setup' ? 'venturezoneuae.com' : rawSite;
-  const visibleItems = navItems
-    .filter((item) => item.visible)
-    .sort((a, b) => a.order - b.order);
+  const brandName =
+    !rawSite || rawSite === 'Meridian Setup' ? 'Venture Zone' : rawSite;
 
   const cleanPhoneLabel =
-    phoneDisplay && phoneDisplay !== 'WhatsApp Desk' ? phoneDisplay.trim() : '+971 52 732 9994';
+    phoneDisplay && phoneDisplay !== 'WhatsApp Desk'
+      ? phoneDisplay.trim()
+      : CONSULTANCY_PHONE_DISPLAY;
   const telHref = `tel:${cleanPhoneLabel.replace(/[^+\d]/g, '') || '+971527329994'}`;
-  const cleanWaDigits = (whatsappNumber || '971527329994').replace(/\D/g, '') || '971527329994';
-  const waHref = `https://wa.me/${cleanWaDigits}?text=${encodeURIComponent(
-    'Hello Simply Biz, I would like information on Dubai company formation.'
-  )}`;
+  const waHref = buildConsultancyWaHref(whatsappNumber);
 
   function handleNavClick(slug: string) {
     onNavigate(slug);
@@ -42,93 +46,104 @@ export function SiteHeader({
   }
 
   return (
-    <header className="sticky top-0 z-40 border-b border-slate-200/80 bg-white/95 backdrop-blur-xl shadow-[0_4px_24px_-10px_rgba(17,24,39,0.08)]">
-      {/* Top Sticky Contact Utility Bar (Right-Aligned Above Contact Us) */}
-      <div className="border-b border-slate-800/80 bg-[#111827] text-white">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-4 py-1.5 sm:px-6 lg:px-8">
-          <span className="hidden text-[11px] font-medium text-slate-300 md:inline">
-            Dubai Formation Desk · Mon–Sat 9 AM – 8 PM GST
-          </span>
-          <div className="ml-auto flex flex-wrap items-center justify-end gap-2 sm:gap-2.5">
+    <header className="sticky top-0 z-40 border-b border-slate-200/80 bg-white/95 backdrop-blur-xl shadow-[0_2px_18px_-10px_rgba(10,10,10,0.08)]">
+      {/* Top Dark Utility Bar */}
+      <div className="bg-[#0A0A0A] text-white">
+        <div className="mx-auto flex max-w-[1360px] items-center justify-between gap-3 px-4 py-1.5 sm:px-6 lg:px-8">
+          <div className="hidden items-center gap-2 text-[11px] font-medium text-slate-200 md:flex">
+            <span>Dubai Consultancy Desk</span>
+            <span aria-hidden="true" className="text-slate-500">
+              ·
+            </span>
+            <span>{CONSULTANCY_HOURS}</span>
+            <span aria-hidden="true" className="text-slate-500">
+              ·
+            </span>
+            <a href={telHref} className="font-semibold text-white hover:text-[#00b294]">
+              {cleanPhoneLabel}
+            </a>
+          </div>
+          <div className="ml-auto flex items-center gap-2">
             <a
               href={telHref}
               aria-label={`Call ${cleanPhoneLabel}`}
-              className="group inline-flex min-h-[32px] items-center gap-1.5 rounded-lg bg-white/10 px-3 py-1 text-[11px] font-bold text-white transition-colors hover:bg-[#ff0031] sm:text-xs"
+              className="group inline-flex min-h-[28px] items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-[11px] font-semibold text-white transition-colors hover:bg-[#ff0031]"
             >
-              <Phone className="h-3.5 w-3.5 shrink-0 text-[#ff0031] group-hover:text-white" />
+              <Phone className="h-3 w-3 shrink-0 text-[#ff0031] group-hover:text-white" />
               <span>Speak to an Advisor</span>
             </a>
             <a
               href={waHref}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex min-h-[32px] items-center gap-1.5 rounded-lg bg-[#00b294] px-3 py-1 text-[11px] font-bold text-white transition-colors hover:bg-[#00967C] sm:text-xs"
+              className="inline-flex min-h-[28px] items-center gap-1.5 rounded-full bg-[#00b294] px-3 py-1 text-[11px] font-semibold text-white transition-colors hover:bg-[#00967C]"
             >
-              <MessageCircle className="h-3.5 w-3.5 shrink-0" />
-              <span>WhatsApp Instant Desk</span>
+              <MessageCircle className="h-3 w-3 shrink-0" />
+              <span>Instant Desk</span>
             </a>
           </div>
         </div>
       </div>
 
-      <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-8 px-4 sm:px-6 md:h-[74px] lg:px-8">
-        {/* Zone 1: Brand / Uploaded Logo */}
+      {/* Main Navigation Row */}
+      <div className="mx-auto flex h-16 max-w-[1360px] items-center justify-between gap-2 px-3 sm:gap-4 sm:px-6 lg:h-[72px] lg:px-8">
+        {/* Left: Logo */}
         <button
           type="button"
           onClick={() => handleNavClick('home')}
-          className="flex items-center gap-2.5 whitespace-nowrap shrink-0 font-display text-lg font-extrabold tracking-tight text-[#111827]"
+          aria-label="Venture Zone Home"
+          className="flex shrink-0 items-center whitespace-nowrap"
         >
-          <div className="flex h-12 items-center overflow-hidden md:h-14">
+          <div className="flex h-12 items-center overflow-hidden lg:h-14">
             <img
               src={logoDataUrl || '/assets/aistudio/Venture-Zone-Logo_0a72a1ee.png'}
               alt={brandName}
               className={
                 logoDataUrl?.startsWith('data:')
-                  ? 'max-h-11 w-auto max-w-[180px] object-contain md:max-h-14 md:max-w-[240px] [image-rendering:-webkit-optimize-contrast]'
-                  : 'h-[112px] sm:h-[124px] md:h-[146px] lg:h-[160px] w-auto max-w-[132px] sm:max-w-[148px] md:max-w-[176px] lg:max-w-[196px] object-contain contrast-[1.06] saturate-[1.18] [image-rendering:-webkit-optimize-contrast]'
+                  ? 'max-h-10 w-auto max-w-[150px] object-contain lg:max-h-11'
+                  : 'h-[104px] w-auto max-w-[116px] object-contain contrast-[1.06] saturate-[1.15] sm:h-[118px] sm:max-w-[134px] xl:h-[110px] xl:max-w-[114px] 2xl:max-w-[138px] [image-rendering:-webkit-optimize-contrast]'
               }
             />
           </div>
         </button>
 
-        {/* Zone 2: Dynamic Single-Line Navigation Links */}
+        {/* Center: 8 Consultancy Links (fits cleanly inside 1280px and 1440px) */}
         <nav
           aria-label="Primary Navigation"
-          className="hidden items-center gap-6 text-sm font-semibold text-slate-600 md:flex"
+          className="hidden items-center gap-0.5 xl:flex 2xl:gap-1.5"
         >
-          {visibleItems.map((item) => {
+          {navItems.map((item) => {
             const active = currentSlug === item.slug;
             return (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => handleNavClick(item.slug)}
-                className={`relative py-1 whitespace-nowrap shrink-0 transition-colors hover:text-[#ff0031] ${
-                  active ? 'text-[#111827]' : 'text-slate-600'
+                className={`relative shrink-0 whitespace-nowrap rounded-lg px-2 py-2 text-[12px] font-semibold transition-colors 2xl:px-2.5 2xl:text-[13px] ${
+                  active
+                    ? 'bg-[#ff0031]/[0.07] text-[#ff0031]'
+                    : 'text-[#111827]/80 hover:bg-slate-100 hover:text-[#111827]'
                 }`}
               >
                 <span>{item.label}</span>
                 {active && (
-                  <span className="absolute inset-x-0 -bottom-0.5 h-0.5 rounded-full bg-[#ff0031]" />
+                  <span className="absolute inset-x-2 -bottom-0.5 h-0.5 rounded-full bg-[#ff0031]" />
                 )}
               </button>
             );
           })}
         </nav>
 
-        {/* Zone 3: 1 Primary Action + Mobile Menu Toggle */}
-        <div className="flex items-center gap-2.5 shrink-0">
+        {/* Right: Primary CTA + Mobile Toggle */}
+        <div className="flex shrink-0 items-center gap-2 sm:gap-2.5">
           <button
             type="button"
-            onClick={() => handleNavClick('contact')}
-            className={`inline-flex min-h-[40px] items-center gap-2 rounded-xl px-4 text-xs font-bold text-white shadow-sm transition-colors whitespace-nowrap shrink-0 ${
-              currentSlug === 'contact'
-                ? 'bg-[#ff0031] hover:bg-[#D90029]'
-                : 'bg-[#00b294] hover:bg-[#00967C]'
-            }`}
+            onClick={() => onOpenBooking()}
+            className="inline-flex min-h-[38px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-[#00b294] px-3 text-xs font-bold text-white shadow-sm transition-colors hover:bg-[#00967C] sm:min-h-[40px] sm:gap-2 sm:px-3.5 sm:text-[13px] xl:px-3.5 xl:text-[12.5px] 2xl:px-4 2xl:text-[13px]"
           >
-            <Mail className="h-4 w-4" />
-            <span>Contact Us</span>
+            <Calendar className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" />
+            <span className="sm:hidden">Book Call</span>
+            <span className="hidden sm:inline">Book a Free Consultation</span>
           </button>
 
           <button
@@ -136,18 +151,18 @@ export function SiteHeader({
             onClick={() => setMobileMenuOpen((prev) => !prev)}
             aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
             aria-expanded={mobileMenuOpen}
-            className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white/80 text-[#111827] md:hidden"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-[#111827] xl:hidden"
           >
             {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
           </button>
         </div>
       </div>
 
-      {/* Responsive Mobile Navigation Drawer */}
+      {/* Responsive Mobile / Tablet Navigation Drawer */}
       {mobileMenuOpen && (
-        <div className="border-t border-slate-200/80 bg-white/95 px-4 py-3 backdrop-blur-xl md:hidden">
-          <nav className="flex flex-col space-y-1">
-            {visibleItems.map((item) => {
+        <div className="border-t border-slate-200/80 bg-white px-4 py-3 xl:hidden">
+          <nav aria-label="Mobile Navigation" className="flex flex-col space-y-1">
+            {navItems.map((item) => {
               const active = currentSlug === item.slug;
               return (
                 <button
