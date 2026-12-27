@@ -704,19 +704,30 @@ export function ConsultancyContactPage({ cms }: { cms: Omit<CmsLandingConfig, 'u
     const combinedNotes = message.trim();
     const jurisdiction: ContactJurisdiction = 'Need Advice';
 
+    let emailStatus: 'sent' | 'template_ready' | 'failed' = 'template_ready';
+    let emailSubject = `Venture Zone Consultation — ${topic}`.slice(0, 200);
+    let emailNote = '';
+
     try {
-      const emailResp = await fetch('/api/contact-proposal', {
+      const emailResp = await fetch('/api/leads/send-confirmation-email', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          formName: 'contact_proposal',
           inquiryId,
+          leadRef: trackingCode,
           trackingCode,
-          fullName: fullName.trim(),
-          email: email.trim(),
+          fullName: fullName.trim().slice(0, 120),
+          email: email.trim().slice(0, 200),
           countryCode: '+971',
           whatsappNumber: cleanedPhone,
           jurisdiction,
-          serviceInterest: topic,
+          authority: 'Advisory Consultation',
+          businessActivity: topic.slice(0, 110),
+          serviceInterest: topic.slice(0, 120),
+          visaCount: 0,
+          packageName: topic.slice(0, 96),
+          estimatedTotalAed: 0,
           message: combinedNotes,
           source: sourceLabel,
           leadChannel: attribution.leadChannel,
@@ -726,27 +737,58 @@ export function ConsultancyContactPage({ cms }: { cms: Omit<CmsLandingConfig, 'u
           utmMedium: attribution.utmMedium,
           utmCampaign: attribution.utmCampaign,
           utmTerm: attribution.utmTerm,
+          landingUrl: typeof window !== 'undefined' ? window.location.href : undefined,
+          referrer: typeof document !== 'undefined' ? document.referrer || 'Direct' : 'Direct',
         }),
       });
-      const emailData = await safeReadJson<{
+      const parsedEmail = await safeReadJson<{
         emailStatus?: 'sent' | 'template_ready' | 'failed';
         emailNote?: string;
+        template?: { subject?: string };
       }>(emailResp);
 
+      if (parsedEmail.isHtml) {
+        emailStatus = 'failed';
+        emailNote =
+          'Email API returned HTML instead of JSON. Ensure the Node.js server (npm start) is running.';
+      } else if (parsedEmail.data) {
+        if (parsedEmail.data.emailStatus) emailStatus = parsedEmail.data.emailStatus;
+        if (parsedEmail.data.emailNote) emailNote = parsedEmail.data.emailNote;
+        if (parsedEmail.data.template?.subject) {
+          emailSubject = parsedEmail.data.template.subject.slice(0, 200);
+        }
+      } else if (!parsedEmail.ok) {
+        emailStatus = 'failed';
+        emailNote = parsedEmail.errorMessage || 'Email notification request failed.';
+      }
+    } catch (err) {
+      emailStatus = 'failed';
+      emailNote = 'Unable to reach /api/leads/send-confirmation-email on the server.';
+      console.warn('Contact page email/CRM dispatch error:', err);
+      void notifyBackendKeyEvent({
+        formName: 'contact_proposal',
+        leadRef: trackingCode,
+        estimatedValueAed: 0,
+        jurisdiction,
+        attribution,
+      });
+    }
+
+    try {
       const batch = writeBatch(db);
       batch.set(doc(db, 'contactInquiries', inquiryId), {
         id: inquiryId,
-        fullName: fullName.trim(),
-        email: email.trim(),
+        fullName: fullName.trim().slice(0, 120),
+        email: email.trim().slice(0, 200),
         countryCode: '+971',
         whatsappNumber: cleanedPhone,
         jurisdiction,
-        serviceInterest: topic,
+        serviceInterest: topic.slice(0, 120),
         message: combinedNotes.slice(0, 2000),
-        status: 'New',
-        emailStatus: emailData?.data?.emailStatus || 'template_ready',
-        emailSubject: `Venture Zone Consultation — ${topic}`,
-        emailNote: (emailData?.data?.emailNote || '').slice(0, 300),
+        status: emailStatus === 'sent' ? 'Proposal Sent' : 'New',
+        emailStatus,
+        emailSubject,
+        emailNote: emailNote.slice(0, 300),
         ...attributionFields,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -765,10 +807,10 @@ export function ConsultancyContactPage({ cms }: { cms: Omit<CmsLandingConfig, 'u
       });
       batch.set(doc(db, 'orders', orderId), {
         trackingCode,
-        fullName: fullName.trim(),
+        fullName: fullName.trim().slice(0, 120),
         countryCode: '+971',
         whatsappNumber: cleanedPhone,
-        email: email.trim(),
+        email: email.trim().slice(0, 200),
         jurisdiction: 'Free Zone',
         authority: 'Advisory Consultation',
         businessActivity: topic.slice(0, 110),
@@ -802,20 +844,14 @@ export function ConsultancyContactPage({ cms }: { cms: Omit<CmsLandingConfig, 'u
         packageName: topic,
         attribution,
       });
-      void notifyBackendKeyEvent({
-        formName: 'contact_proposal',
-        leadRef: trackingCode,
-        estimatedValueAed: 0,
-        jurisdiction,
-        attribution,
-      });
 
       setSubmittedRef(trackingCode);
       setFullName('');
       setEmail('');
       setWhatsappNumber('');
       setMessage('');
-    } catch {
+    } catch (err) {
+      console.warn('Contact page Firestore save error:', err);
       setSubmittedRef(trackingCode);
     } finally {
       setSubmitting(false);

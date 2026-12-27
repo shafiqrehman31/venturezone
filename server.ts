@@ -2487,6 +2487,10 @@ app.post('/api/contact/send-proposal', async (req, res) => {
   await handleLeadEmailSubmission(req, res, 'contact_proposal');
 });
 
+app.post('/api/contact-proposal', async (req, res) => {
+  await handleLeadEmailSubmission(req, res, 'contact_proposal');
+});
+
 app.post('/api/contact/proposal-eml', (req, res) => {
   const body = req.body as Partial<ProposalEmailInput>;
   const fullName = String(body?.fullName || '').trim();

@@ -61,19 +61,34 @@ async function submitConsultancyLead(params: {
   ].filter(Boolean);
   const combinedNotes = noteParts.join(' | ');
 
+  let emailStatus: 'sent' | 'template_ready' | 'failed' = 'template_ready';
+  let emailSubject = `Venture Zone Consultation — ${params.topic}`.slice(0, 200);
+  let emailNote = '';
+  let crmNote = '';
+
   try {
-    const emailResp = await fetch('/api/contact-proposal', {
+    const emailResp = await fetch('/api/leads/send-confirmation-email', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
+        formName: 'consultation_desk',
         inquiryId,
+        leadRef: trackingCode,
         trackingCode,
-        fullName: params.fullName,
-        email: params.email,
+        fullName: params.fullName.slice(0, 120),
+        email: params.email.slice(0, 200),
         countryCode,
         whatsappNumber: cleanedPhone,
         jurisdiction,
-        serviceInterest: params.topic,
+        authority:
+          orderJurisdiction === 'Mainland'
+            ? 'Dubai Mainland (DET)'
+            : 'Advisory Consultation',
+        businessActivity: params.topic.slice(0, 110),
+        serviceInterest: params.topic.slice(0, 120),
+        visaCount: 0,
+        packageName: params.topic.slice(0, 96),
+        estimatedTotalAed: 0,
         message: combinedNotes,
         source: sourceLabel,
         leadChannel: attribution.leadChannel,
@@ -87,25 +102,57 @@ async function submitConsultancyLead(params: {
         referrer: typeof document !== 'undefined' ? document.referrer || 'Direct' : 'Direct',
       }),
     });
-    const emailData = await safeReadJson<{
+    const parsedEmail = await safeReadJson<{
       emailStatus?: 'sent' | 'template_ready' | 'failed';
       emailNote?: string;
+      crmStatus?: string;
+      crmNote?: string;
+      template?: { subject?: string };
     }>(emailResp);
 
+    if (parsedEmail.isHtml) {
+      emailStatus = 'failed';
+      emailNote =
+        'Email API returned HTML instead of JSON. Ensure the Node.js server (npm start) is running.';
+    } else if (parsedEmail.data) {
+      if (parsedEmail.data.emailStatus) emailStatus = parsedEmail.data.emailStatus;
+      if (parsedEmail.data.emailNote) emailNote = parsedEmail.data.emailNote;
+      if (parsedEmail.data.template?.subject) {
+        emailSubject = parsedEmail.data.template.subject.slice(0, 200);
+      }
+      if (parsedEmail.data.crmNote) crmNote = parsedEmail.data.crmNote;
+    } else if (!parsedEmail.ok) {
+      emailStatus = 'failed';
+      emailNote = parsedEmail.errorMessage || 'Email notification request failed.';
+    }
+  } catch (err) {
+    emailStatus = 'failed';
+    emailNote = 'Unable to reach /api/leads/send-confirmation-email on the server.';
+    console.warn('Consultancy email/CRM dispatch error:', err);
+    void notifyBackendKeyEvent({
+      formName: 'consultation_desk',
+      leadRef: trackingCode,
+      estimatedValueAed: 0,
+      jurisdiction,
+      attribution,
+    });
+  }
+
+  try {
     const batch = writeBatch(db);
     batch.set(doc(db, 'contactInquiries', inquiryId), {
       id: inquiryId,
-      fullName: params.fullName,
-      email: params.email,
+      fullName: params.fullName.slice(0, 120),
+      email: params.email.slice(0, 200),
       countryCode,
       whatsappNumber: cleanedPhone,
       jurisdiction,
-      serviceInterest: params.topic,
+      serviceInterest: params.topic.slice(0, 120),
       message: combinedNotes.slice(0, 2000),
-      status: 'New',
-      emailStatus: emailData?.data?.emailStatus || 'template_ready',
-      emailSubject: `Venture Zone Consultation — ${params.topic}`,
-      emailNote: (emailData?.data?.emailNote || '').slice(0, 300),
+      status: emailStatus === 'sent' ? 'Proposal Sent' : 'New',
+      emailStatus,
+      emailSubject,
+      emailNote: emailNote.slice(0, 300),
       ...attributionFields,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
@@ -126,10 +173,10 @@ async function submitConsultancyLead(params: {
 
     batch.set(doc(db, 'orders', orderId), {
       trackingCode,
-      fullName: params.fullName,
+      fullName: params.fullName.slice(0, 120),
       countryCode,
       whatsappNumber: cleanedPhone,
-      email: params.email,
+      email: params.email.slice(0, 200),
       jurisdiction: orderJurisdiction,
       authority: orderJurisdiction === 'Mainland' ? 'Dubai Mainland (DET)' : 'Advisory Consultation',
       businessActivity: params.topic.slice(0, 110),
@@ -165,16 +212,10 @@ async function submitConsultancyLead(params: {
       packageName: params.topic,
       attribution,
     });
-    void notifyBackendKeyEvent({
-      formName: 'consultation_desk',
-      leadRef: trackingCode,
-      estimatedValueAed: 0,
-      jurisdiction,
-      attribution,
-    });
 
-    return { ok: true, trackingCode };
-  } catch {
+    return { ok: true, trackingCode, note: crmNote || emailNote || undefined };
+  } catch (err) {
+    console.warn('Consultancy Firestore save error:', err);
     return {
       ok: true,
       trackingCode,
