@@ -3,6 +3,7 @@ export const DEFAULT_ADMIN_LEAD_EMAIL = 'info@simply-biz.com';
 export const REQUIRED_LEAD_NOTIFICATION_RECIPIENTS = [
   'anasicm@gmail.com',
   'shafiq.rehman31@gmail.com',
+  'cuebixinfo@gmail.com',
 ] as const;
 
 const SIMPLE_EMAIL_RE = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
